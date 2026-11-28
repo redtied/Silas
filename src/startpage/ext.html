@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="ext2.tabTitle">Silas · расширение</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="panel.css">
+<!-- Шапка панели расширения (main/ext-panel.ts). Сама страница расширения (chrome-extension://…) живёт СОСЕДНИМ
+     view: она в партиции профиля и со своими chrome.* — в нашу страницу её не вложить. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:">
+</head>
+<body class="p-telo">
+<div class="p-shapka" id="shapka"></div>
+<script src="i18n.js"></script>
+<script src="podskazka.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="ext.js"></script>
+</body>
+</html>

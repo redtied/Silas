@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Картинки установщика. Рисуются НАШИМ знаком (dist/startpage/znak.js) и нашим шрифтом, как иконка приложения:
+     установщик — первое, что человек видит от Silas, и он не имеет права выглядеть чужим.
+     Открывается скрытым окном из scripts/installer-art.js, отдаёт готовые PNG строками, тот пишет из них BMP
+     (NSIS берёт только BMP: ни png, ни svg он не читает).
+
+     ЯЗЫК УСТАНОВЩИКА — АНГЛИЙСКИЙ. Его видят все, кто скачал сборку с GitHub, и по умолчанию это не русский.
+
+     ПОЧЕМУ ШАПКА БЕЛАЯ, А БОКОВАЯ ЧЁРНАЯ. Это не наш выбор, а устройство NSIS: полоса сверху у него белая, и наша
+     картинка лежит в её правом углу — чёрный прямоугольник на белом читался как дыра в вёрстке (жалоба хозяина
+     «какого хуя он такой некрасивый»). Поэтому шапка рисуется по белому тёмным знаком и сливается с полосой, а
+     боковая на экранах приветствия и завершения занимает всё поле целиком — там чёрное поле работает на нас. -->
+<link rel="stylesheet" href="../dist/startpage/fonts.css">
+<script src="../dist/startpage/znak.js"></script>
+<script>
+  // Голо-перелив — главная подпись оформления (design/design.md). В BMP прозрачности нет, поэтому фон рисуем целиком.
+  function фонЧерный(g, ш, в) {
+    const ф = g.createLinearGradient(0, 0, ш * 0.4, в)
+    ф.addColorStop(0, '#0e0e15')
+    ф.addColorStop(0.55, '#07070b')
+    ф.addColorStop(1, '#040407')
+    g.fillStyle = ф
+    g.fillRect(0, 0, ш, в)
+  }
+  function голоЛиния(g, x, y, длина, толщина, вертикально, сила = 1) {
+    const л = вертикально ? g.createLinearGradient(x, y, x, y + длина) : g.createLinearGradient(x, y, x + длина, y)
+    л.addColorStop(0, 'rgba(120,200,255,0)')
+    л.addColorStop(0.25, `rgba(120,200,255,${0.75 * сила})`)
+    л.addColorStop(0.5, `rgba(235,235,245,${0.95 * сила})`)
+    л.addColorStop(0.75, `rgba(255,150,220,${0.7 * сила})`)
+    л.addColorStop(1, 'rgba(255,150,220,0)')
+    g.fillStyle = л
+    if (вертикально) g.fillRect(x, y, толщина, длина); else g.fillRect(x, y, длина, толщина)
+  }
+  // Тусклая сетка точек — то же «поле знаков», что на стартовой, только спокойное
+  function пыль(g, ш, в, шаг, яркость) {
+    g.fillStyle = `rgba(242,242,245,${яркость})`
+    for (let y = шаг; y < в; y += шаг) for (let x = шаг; x < ш; x += шаг) g.fillRect(x, y, 1, 1)
+  }
+
+  async function боковая(ш, в) {
+    await document.fonts.load('700 100px Unbounded', 'Silas')
+    await document.fonts.load('500 40px Onest', 'private')
+    const c = document.createElement('canvas')
+    c.width = ш; c.height = в
+    const g = c.getContext('2d')
+    фонЧерный(g, ш, в)
+    пыль(g, ш, в, Math.round(ш / 9), 0.07)
+    // Блок стоит в ОПТИЧЕСКОМ центре (чуть выше середины): внизу у NSIS ничего нет, и картинка с грузом вверху
+    // выглядит обрезанной. Низ держат три короткие строки — они же говорят, что это за браузер.
+    const з = знак(Math.round(ш * 0.42), 'C')
+    g.drawImage(з, Math.round((ш - з.width) / 2), Math.round(в * 0.2))
+    g.textAlign = 'center'
+    g.fillStyle = 'rgba(242,242,245,0.96)'
+    g.font = `600 ${Math.round(ш * 0.145)}px Unbounded, system-ui`
+    g.fillText('Silas', ш / 2, Math.round(в * 0.52))
+    g.fillStyle = 'rgba(242,242,245,0.42)'
+    g.font = `400 ${Math.round(ш * 0.057)}px Unbounded, system-ui`
+    g.fillText('private browser', ш / 2, Math.round(в * 0.585))
+    // Голо-линия под именем — единственное цветное место, как и в самом браузере
+    голоЛиния(g, Math.round(ш * 0.18), Math.round(в * 0.645), Math.round(ш * 0.64), Math.max(2, Math.round(в * 0.004)), false)
+    // Низ: три строки эдиториалом, мелко и спокойно — чтобы поле не выглядело пустым
+    g.font = `400 ${Math.round(ш * 0.05)}px Onest, system-ui`
+    g.fillStyle = 'rgba(242,242,245,0.34)'
+    const строки = ['Antidetect profiles', 'No telemetry, ever', 'Open source · MIT']
+    строки.forEach((т, i) => g.fillText(т, ш / 2, Math.round(в * 0.78) + i * Math.round(ш * 0.085)))
+    // Тонкая вертикаль по правому краю отделяет картинку от белой страницы установщика. Раньше она была толстой и
+    // кричала цветом; теперь это волосок с лёгким переливом посередине.
+    голоЛиния(g, ш - Math.max(1, Math.round(ш * 0.005)), Math.round(в * 0.12), Math.round(в * 0.76), Math.max(1, Math.round(ш * 0.005)), true, 0.55)
+    return c.toDataURL('image/png')
+  }
+
+  async function шапка(ш, в) {
+    await document.fonts.load('700 60px Unbounded', 'Silas')
+    const c = document.createElement('canvas')
+    c.width = ш; c.height = в
+    const g = c.getContext('2d')
+    // Белое поле: полоса заголовка в NSIS белая, и наша картинка обязана быть её частью, а не заплаткой
+    g.fillStyle = '#ffffff'
+    g.fillRect(0, 0, ш, в)
+    // Знак тёмный, в тон тексту установщика: хромовый перелив на белом не читается вовсе
+    const з = знак(Math.round(в * 0.56), 'C', '#15151c')
+    const отступ = Math.round(в * 0.2)
+    g.drawImage(з, отступ, Math.round((в - з.height) / 2))
+    g.fillStyle = '#15151c'
+    g.font = `600 ${Math.round(в * 0.3)}px Unbounded, system-ui`
+    g.textBaseline = 'middle'
+    g.fillText('Silas', отступ + з.width + Math.round(в * 0.18), в / 2 + 1)
+    return c.toDataURL('image/png')
+  }
+</script>

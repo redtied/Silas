@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="prov.tabTitle">Silas · что ты отдаёшь наружу</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<!-- Страница самопроверки. Открывается ОБЫЧНОЙ ВКЛАДКОЙ профиля, а не оверлеем, и это главное в её устройстве:
+     только во вкладке профиля работает подмена отпечатка, поэтому страница видит ровно то, что видит сайт.
+     В оверлее (настройки, панель профиля) подмены нет, и проверка показывала бы настоящую машину. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:; connect-src 'none'">
+<style>
+  .pv { max-width: 860px; margin: 0 auto; padding: 28px 22px 60px; }
+  .pv h1 { font-family: var(--font-h); font-size: var(--fs-20); font-weight: 700; margin: 0 0 6px; letter-spacing: -.01em; }
+  .pv .pod { color: var(--dim); font-size: var(--fs-13); margin: 0 0 22px; max-width: 62ch; }
+  .pv .znachenie { font-variant-numeric: tabular-nums; word-break: break-word; max-width: 46ch; text-align: right; }
+  .pv .ok { color: var(--ok); }
+  .pv .plohо, .pv .beda .znachenie { color: var(--danger); }
+  .pv .vnim { color: var(--warn); }
+  .pv .shapka-ryad { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+</style>
+</head>
+<body>
+<div class="pv" id="telo"></div>
+<script src="i18n.js"></script>
+<script src="podskazka.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="proverka.js"></script>
+</body>
+</html>

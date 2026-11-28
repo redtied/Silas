@@ -1,0 +1,82 @@
+/* Чат в боковой панели. Ширина панели 360–580, поэтому список собеседников и переписка — это ДВА экрана, а не две
+   колонки: в 360 px колонки дают два нечитаемых столбца вместо одного читаемого. Переход между экранами —
+   сдвиг на 12 px и прозрачность (design/animacii.md: только transform и opacity). */
+.c-telo { margin: 0; height: 100vh; overflow: hidden; background: var(--panel, var(--bg-raised)); color: var(--text);
+  font-family: var(--font); font-size: var(--fs-13); border-left: var(--bw, 1px) solid var(--line);
+  display: flex; flex-direction: column; }
+/* Корень страницы тоже обязан быть колонкой на всю высоту: без этого экран не растягивался, и поле ввода висело
+   посреди панели, а не у нижней кромки (видно на снимке переписки). */
+#chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.c-ekran { display: flex; flex-direction: column; min-height: 0; flex: 1; animation: c-vhod var(--t-in) var(--ease) both; }
+@keyframes c-vhod { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+.c-nazad { animation-name: c-vhod-nazad; }
+@keyframes c-vhod-nazad { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+/* --- верхняя строка экрана: назад, имя, действия --- */
+.c-verh { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px; min-width: 0; }
+.c-verh .c-imya { font: 600 var(--fs-14) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1;
+  background: none; border: 0; padding: 0; text-align: left; color: inherit; }
+.c-verh .c-imya:hover { color: var(--steel-hi); }
+.c-pole-imya { flex: 1; min-width: 0; }
+.c-ik { display: grid; place-items: center; width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: 50%;
+  background: transparent; color: var(--dim); transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-ik:hover { background: var(--glass); color: var(--text); }
+.c-ik:active { transform: scale(0.92); }
+.c-ik.c-opasno:hover { color: var(--danger); }
+
+/* --- связь с релеями: точка и слово. Молчать про обрыв нельзя: человек будет писать в пустоту --- */
+.c-svyaz { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; color: var(--dim-2); font-size: var(--fs-11); }
+.c-tochka { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); flex: none; }
+.c-tochka.c-est { background: var(--ok); box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent); }
+
+/* --- список собеседников --- */
+.c-spisok { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 6px 8px; }
+.c-stroka { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: inherit; text-align: left; min-width: 0;
+  transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-stroka:hover { background: var(--glass); }
+.c-stroka[aria-selected=true] { background: var(--glass-hi); }
+/* Кружок с буквой вместо картинки: аватарки у собеседника нет и взять её негде — в Nostr её назначает кто угодно */
+.c-krug { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: var(--glass-hi); border: 1px solid var(--line-hi); font: 600 var(--fs-13) var(--font); color: var(--steel-hi); }
+.c-kto { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.c-kto b { font: 500 var(--fs-13) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-kto span { color: var(--dim-2); font-size: var(--fs-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-kto .c-klyuch { font-family: var(--font-m, ui-monospace, monospace); }
+.c-schet { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--pill); background: var(--p-1); color: #04070d;
+  font: 600 var(--fs-11) var(--font); display: grid; place-items: center; }
+
+/* --- переписка --- */
+.c-lenta { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
+.c-puzyr { max-width: 82%; padding: 7px 10px; border-radius: var(--r); background: var(--glass); border: 1px solid var(--line);
+  word-break: break-word; white-space: pre-wrap; animation: c-pusto var(--t-in) var(--ease) both; }
+@keyframes c-pusto { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.c-puzyr.c-moyo { align-self: flex-end; background: color-mix(in srgb, var(--p-1) 18%, transparent); border-color: color-mix(in srgb, var(--p-1) 34%, transparent); }
+.c-vremya { display: block; margin-top: 3px; color: var(--dim-2); font-size: var(--fs-10); font-variant-numeric: tabular-nums; }
+
+/* --- ввод --- */
+.c-niz { display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+.c-vvod { flex: 1; min-width: 0; min-height: 34px; max-height: 110px; resize: none; padding: 8px 10px; box-sizing: border-box;
+  border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg-sunken); color: var(--text);
+  font: 400 var(--fs-13) var(--font); transition: border-color var(--t) var(--ease); }
+.c-vvod:focus { border-color: var(--line-hi); outline: none; }
+.c-poslat { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm);
+  background: var(--glass-hi); color: var(--text); transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-poslat:hover { background: var(--line-hi); }
+.c-poslat:active { transform: scale(0.94); }
+
+/* --- пусто, подсказки, ошибки --- */
+.c-pusto-txt { padding: 14px 14px 10px; color: var(--dim-2); font-size: var(--fs-12); line-height: 1.5; }
+.c-status { padding: 0 12px 8px; color: var(--warn); font-size: var(--fs-11); min-height: 0; }
+.c-dobavit { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.c-dobavit input { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: var(--bg-sunken); color: var(--text); font: 400 var(--fs-12) var(--font); }
+.c-dobavit input:focus { border-color: var(--line-hi); outline: none; }
+.c-knopka { height: 30px; padding: 0 12px; border: 1px solid var(--line-hi); border-radius: var(--r-sm); background: var(--glass);
+  color: var(--text); font: 500 var(--fs-12) var(--font); transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-knopka:hover { background: var(--glass-hi); }
+.c-knopka.c-glav { background: var(--chrome); color: #06060a; border-color: transparent; }
+.c-ryad { display: flex; gap: 6px; align-items: center; }
+/* Свой npub: его надо куда-то отдать собеседнику, поэтому он виден и копируется одной кнопкой */
+.c-moy { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; color: var(--dim-2); font-size: var(--fs-11); min-width: 0; }
+.c-moy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-m, ui-monospace, monospace); }

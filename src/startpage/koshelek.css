@@ -1,0 +1,18 @@
+/* Кошелёк в боковой панели. Главный элемент — QR: его должен быть виден телефону с расстояния вытянутой руки,
+   поэтому он занимает всю ширину панели и рисуется БЕЛЫМ по-настоящему (камера телефона не любит «тёмные темы»
+   у кодов: контраст падает, и сканер не ловит). Вокруг — тонкая светлая рамка, чтобы белый квадрат не висел
+   в пустоте на чёрном. */
+.k-qr { display: block; margin: 4px auto 10px; width: min(240px, 78%); height: auto; image-rendering: pixelated;
+  background: #fff; padding: 10px; box-sizing: content-box; border-radius: var(--r); border: 1px solid var(--line-hi); }
+.k-shag { display: flex; gap: 8px; align-items: flex-start; padding: 2px 14px 8px; color: var(--dim); font-size: var(--fs-12); line-height: 1.45; }
+.k-shag b { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--glass-hi); color: var(--text); font: 600 var(--fs-11) var(--font); }
+/* Счёт и сеть: моноширинно, чтобы адрес читался и сверялся по знакам, а не «похоже на мой» */
+.k-schet { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; min-width: 0; }
+.k-schet code { font-family: var(--font-m, ui-monospace, monospace); font-size: var(--fs-12); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-tochka { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent); }
+.k-set { flex: none; padding: 2px 7px; border-radius: var(--pill); background: var(--glass-hi); color: var(--dim);
+  font-size: var(--fs-10); letter-spacing: .04em; }
+.k-sayty { padding: 0 14px 10px; color: var(--dim-2); font-size: var(--fs-11); line-height: 1.5; word-break: break-all; }

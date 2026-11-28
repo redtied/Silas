@@ -1,0 +1,108 @@
+/* Единственное место для цветов/размеров/таймингов UI браузера.
+   Направление — design/design.md (стиль elesh): чёрная база, голо-перелив как подпись бренда,
+   стекло с подсвеченной кромкой. Красный #ff2d46 не берём.
+
+   ПОЧЕМУ токенами, а не rgba по месту: перелив и стекло встречаются в шапке, панели профилей
+   и на стартовой. Пока значения жили по месту, шапка разъезжалась со стартовой страницей после
+   каждой правки. Меняешь палитру — меняешь тут (и продублируй в src/startpage/index.html:
+   та страница намеренно автономна и своих токенов не импортирует). */
+:root {
+  /* Фон. Чистый чёрный как на стартовой, панель чуть поднята — не серым, а почти незаметно. */
+  --bg: #000;
+  --bg-raised: #07070b;
+  --bg-sunken: #0b0b11;
+
+  /* Стекло: заливка + кромка. hi — состояние наведения/активное. */
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-hi: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-hi: rgba(255, 255, 255, 0.16);
+
+  /* Текст. Контраст считан, а не прикинут: --dim на --bg-raised ≈ 5.6:1, --dim-2 ≈ 4.6:1 —
+     ниже не опускаться, иначе ночью на ноутбучной матрице подписи пропадают. */
+  --text: #f2f2f5;
+  --dim: rgba(242, 242, 245, 0.62);
+  --dim-2: rgba(242, 242, 245, 0.52);
+
+  /* Фирменный акцент — ХРОМ. Перламутровый голо-перелив забракован 13.11.2026: его взяли
+     с кадров React Bits, а у самого elesh и у voidcode.pro интерфейс монохромный, и
+     «дорого» там вытащено серебром, а не радугой. Для браузера приватности радуга ещё и
+     читается игрушкой. Цветного в интерфейсе нет вообще — цвет отдан меткам профилей (ниже). */
+  --chrome: linear-gradient(135deg, #5c5c66 0%, #c9c9d2 26%, #fff 44%, #8e8e96 58%, #d7d7de 76%, #5c5c66 100%);
+  --steel: #8e8e96;
+  --steel-hi: #c9c9d2;
+  /* Мягкое свечение за активными элементами — «живой» чёрный вместо плоской заливки. */
+  --glow: radial-gradient(closest-side, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04) 60%, transparent);
+  --ring: rgba(255, 255, 255, 0.5);
+  --ring-soft: rgba(255, 255, 255, 0.12);
+
+  /* ЕДИНСТВЕННОЕ цветное место во всём интерфейсе — метка профиля (кружок аватара, кромка
+     активной вкладки, точка у адресной строки). Так цвет работает на фичу: глянул на шапку —
+     видишь, в каком аккаунте сидишь. Больше нигде цвет не появляется, иначе метка перестанет
+     быть заметной. Подобраны под чёрный фон, яркость выровнена — ни один не «кричит» громче. */
+  --p-1: #4ea3ff;
+  --p-2: #35d6a4;
+  --p-3: #ff9f43;
+  --p-4: #ff6b8a;
+  --p-5: #b58cff;
+  --p-6: #e4d04b;
+
+  /* Служебный токен ТОЛЬКО для необратимого «Удалить». Красный как акцент забракован (design.md, «Акцент»);
+     этот один оттенок живёт на кнопке удаления и больше нигде, иначе спорит с метками профилей. */
+  --danger: #d8565f;
+
+  /* Статичные токены (дубль shared/tokens.ts → СТАТИЧНЫЕ_ТОКЕНЫ: тема выдаёт их же, это запас до её применения) */
+  --ok: #4ee08a; --warn: #e0c24e;
+  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px; --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-26: 26px;
+  --hit: 28px;
+  --scrim: rgba(0, 0, 0, 0.6); --scrim-strong: rgba(0, 0, 0, 0.78);
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.6); --shadow-menu: 0 26px 60px -16px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.6);
+  --shadow-win: 0 40px 90px -30px #000; --shadow-card: 0 24px 56px -18px #000; --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.7); --shadow-text: 0 1px 14px rgba(0, 0, 0, 0.45);
+  --t-in: 220ms; --t-out: 150ms; --t-fade: 120ms; --ease-out: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Радиусы */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 18px;
+  --pill: 999px;
+  /* Старое имя: на него ещё завязана шапка. Снести, когда шапку перепишут на --r. */
+  --radius: 12px;
+
+  /* Движение. Единое для всего приложения, на глазок значения не ставить. */
+  --t-tap: 120ms;
+  --t: 200ms;
+  --t-panel: 320ms;
+  --t-in: 220ms;   /* вход оверлея настроек */
+  --t-out: 150ms;  /* выход: в полтора раза быстрее входа */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Шрифты: заголовочный с характером и спокойный на текст. Локальные woff2, см. fonts.css. */
+  --font-h: 'Unbounded', system-ui, 'Segoe UI', sans-serif;
+  --font: 'Onest', system-ui, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-tap: 0ms;
+    --t: 0ms;
+    --t-panel: 0ms;
+  }
+}
+
+/* Базовые состояния (дубль src/startpage/base.css для внутренних страниц): курсор, кольцо фокуса, нажимаемая область значков >= --hit */
+button, [role=button], [role=checkbox], summary, a[href], label[for] { cursor: pointer; }
+button:disabled, button[aria-disabled=true] { cursor: default; }
+input:not([type=range]), textarea { cursor: text; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.x, .zoom, .kn { position: relative; }
+.x::before, .zoom::before, .kn::before { content: ''; position: absolute; inset: min(0px, calc((var(--hit) - 100%) / -2)); }
+
+/* Выход слоя-оверлея (main/sloy.ts + preload/sloy.ts): играет страница, длительность --t / 1.5 (в полтора раза быстрее входа), кривая выхода --ease-out */
+html.uhod #app > * { animation: sloy-uhod calc(var(--t) / 1.5) var(--ease-out) forwards !important; }
+@keyframes sloy-uhod { to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+
+/* Нажатие (design/animacii.md: scale .97) и выключенное: не просто бледное, а пунктирная кромка и снятый курсор — видно, что кнопка неактивна */
+button:not(:disabled):active, .btn:not([disabled]):active, .knopka:not(:disabled):active { transform: scale(.97); }
+button:disabled, .knopka:disabled, .btn[disabled] { opacity: .45; border-style: dashed; cursor: default; }

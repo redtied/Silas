@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="start.settings">Настройки</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<!-- Окно настроек: внутренняя страница во вкладке (как стартовая). Скрипты внешние, поэтому в CSP нет 'unsafe-inline'
+     для script-src. Мост window.silasStart отдаёт preload только страницам из каталога startpage. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:; media-src file:">
+</head>
+<body>
+<!-- Оверлей: страница живёт в прозрачном view на всё окно (main/settings-window.ts). Подложка затемняет вкладку под панелью. -->
+<div class="stranica" id="stranica"><div class="okno" id="okno">
+  <nav class="bok" id="bok"></nav>
+  <div class="telo">
+    <div class="shapka">
+      <div><h2 id="zag"></h2><div class="pod" id="podzag"></div></div>
+      <div class="pravo" id="pravo"></div>
+    </div>
+    <div class="svitok js-polosa" id="svitok"></div>
+  </div>
+
+</div></div>
+
+<!-- Диалог метки профиля: семь пресетов, свой цвет, картинка (design/proba-cvet.html) -->
+<div class="mveil" id="mveil"><div class="mdlg js-polosa">
+  <h2 data-t="metka.title">Метка и аватарка</h2>
+    <h3 data-t="metka.h3">Метка профиля</h3>
+    <div class="presety" id="dots"></div>
+    <div class="face">
+      <span class="ava" id="face-prev"></span>
+      <button type="button" class="svoy" id="f-open" aria-expanded="false"><span class="ava" id="av-knopka"></span><span data-t="metka.ownColor">Свой цвет</span><span class="kod" id="face-kod">#4ea3ff</span></button>
+      <button type="button" class="cbtn" id="f-img" data-t="metka.image">Картинка</button>
+      <button type="button" class="cbtn" id="f-img-del" data-t="metka.remove" hidden>Убрать</button>
+    </div>
+    <div class="okoshko" id="okoshko" hidden>
+      <div class="verh">
+        <span class="ava" id="av-bolshoy"></span>
+        <span class="stolb">
+          <label class="hexpole" id="hexpole"><span>#</span><input id="hex" maxlength="7" spellcheck="false" placeholder="4ea3ff" autocomplete="off"></label>
+          <div class="podpis" id="podpis" data-t="metka.hexHint">Можно вставить с решёткой или без, в три знака или в шесть</div>
+        </span>
+      </div>
+      <div class="tipy" id="tipy"></div>
+      <div class="polza"><div class="verhushka"><span data-t="metka.hue">Оттенок</span><b id="v-h">208°</b></div>
+        <!-- Спектр оттенка — фиксированные hex намеренно (подтверждено 15.11.2026): это шкала выбора цвета, а не оформление, под токены темы её не «причёсывать». -->
+        <div class="sld" id="h" data-min="0" data-max="360" data-value="208" style="--pol:linear-gradient(90deg,#f44,#fd4,#4f6,#4ff,#46f,#f4f,#f44)"></div></div>
+      <div class="polza"><div class="verhushka"><span data-t="metka.sat">Насыщенность</span><b id="v-s">100%</b></div><div class="sld" id="s" data-min="0" data-max="100" data-value="100"></div></div>
+      <div class="polza"><div class="verhushka"><span data-t="metka.light">Яркость</span><b id="v-l">65%</b></div><div class="sld" id="l" data-min="0" data-max="100" data-value="65"></div></div>
+      <div class="polza" id="blok-alfa" hidden><div class="verhushka"><span data-t="metka.alpha">Прозрачность</span><b id="v-a">60%</b></div>
+        <div class="alfa-obertka"><div class="sld" id="a" data-min="5" data-max="100" data-value="60"></div></div></div>
+      <div class="nizok">
+        <span class="tri"></span>
+        <button type="button" class="btn" id="f-okoshko-done" data-t="metka.done">Готово</button>
+      </div>
+    </div>
+
+  <div class="err" id="err-metka"></div>
+  <div class="nizok"><button type="button" class="btn" id="metka-otmena" data-t="metka.cancel">Отмена</button><button type="button" class="btn main" id="metka-gotovo" data-t="metka.apply">Применить</button></div>
+</div></div>
+
+
+
+<!-- Импорт прокси списком: host:port:login:password построчно -->
+<div class="mveil" id="iveil"><div class="mdlg js-polosa">
+  <h2 data-t="pimp.title">Импорт прокси</h2>
+  <p class="status" style="margin:0 0 10px" data-t-html="pimp.hint">По одному на строку: <span class="znachenie">host:port:login:password</span> или <span class="znachenie">host:port</span>. Можно с приставкой socks5:// или http://. Пароли сразу шифруются.</p>
+  <textarea class="pole" id="itext" spellcheck="false" placeholder="185.44.12.9:8080:user:pass"></textarea>
+  <div class="err" id="ierr"></div>
+  <div class="nizok"><button type="button" class="btn" id="i-otmena" data-t="pimp.cancel">Отмена</button><button type="button" class="btn main" id="i-gotovo" data-t="pimp.go">Импортировать</button></div>
+</div></div>
+
+<script src="i18n.js"></script>
+<script src="polzunok.js"></script>
+<script src="podskazka.js"></script>
+<script src="znak.js"></script>
+<script src="color.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="slider.js"></script>
+<script src="metka.js"></script>
+<script src="motiv.js"></script>
+<script src="motiv-znaki.js"></script>
+<script src="motiv-galaktika.js"></script>
+<script src="motiv-dozhd.js"></script>
+<script src="motiv-net.js"></script>
+<script src="sections-akkaunt.js"></script>
+<script src="sections-kopii.js"></script>
+<script src="sections-sajty.js"></script>
+<script src="sections-klavishi.js"></script>
+<script src="sections-app.js"></script>
+<script src="sections-pro-vozmozhnosti.js"></script>
+<script src="sections-pro.js"></script>
+<script src="overlay.js"></script>
+<!-- settings.js — ПОСЛЕДНИМ: сразу вызывает оверлей() и читает разделы из соседних файлов -->
+<script src="settings.js"></script>
+</body>
+</html>

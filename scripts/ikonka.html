@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Рисовалка иконки приложения. Открывается скрытым окном из scripts/ikonka.js и отдаёт готовый PNG строкой.
+     Знак берём НАШ, из dist/startpage/znak.js, а не перерисовываем: иконка обязана совпадать с буквой в шапке
+     и на стартовой до пикселя. Шрифт Unbounded подключаем тем же fonts.css, иначе canvas молча нарисует системным. -->
+<link rel="stylesheet" href="../dist/startpage/fonts.css">
+<script src="../dist/startpage/znak.js"></script>
+<script>
+  async function нарисовать(р) {
+    await document.fonts.load('700 100px Unbounded', 'S')
+    const c = document.createElement('canvas')
+    c.width = c.height = р
+    const g = c.getContext('2d')
+    // Скруглённый квадрат на всю плитку, без кольца по краю: Windows сама кладёт иконку в свою сетку, и наш
+    // собственный ободок внутри неё читается как лишняя рамка. Радиус 22% — как у плиток приложений в системе.
+    g.beginPath()
+    g.roundRect(0, 0, р, р, р * 0.22)
+    g.clip()
+    const фон = g.createLinearGradient(0, 0, 0, р)
+    фон.addColorStop(0, '#0d0d13')
+    фон.addColorStop(1, '#030305')
+    g.fillStyle = фон
+    g.fillRect(0, 0, р, р)
+    const з = знак(Math.round(р * 0.68), 'C') // без рамки: четвёртый аргумент не передаём
+    g.drawImage(з, Math.round((р - з.width) / 2), Math.round((р - з.height) / 2))
+    return c.toDataURL('image/png')
+  }
+</script>

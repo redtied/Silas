@@ -1,0 +1,33 @@
+{
+  "name": "silas",
+  "productName": "Silas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Silas — приватный антидетект-браузер",
+  "author": "Silas",
+  "license": "MIT",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "typecheck": "tsc --noEmit",
+    "kartinki": "electron scripts/ikonka.js && electron scripts/installer-art.js",
+    "installer": "npm run build && npm run kartinki && electron-builder --win nsis --publish never",
+    "vendor": "node scripts/vendor-wireproxy.mjs"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "svelte": "^5.57.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "@noble/curves": "1.9.7",
+    "@walletconnect/sign-client": "^2.26.1",
+    "qrcode-generator": "^2.0.4"
+  }
+}

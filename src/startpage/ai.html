@@ -1,0 +1,25 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="ai2.tabTitle">Silas · ИИ</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="panel.css">
+<!-- Шапка панели ИИ (main/ai-panel.ts). Сам сайт (claude.ai, chatgpt.com) живёт СОСЕДНИМ view: в iframe его не положить —
+     оба сайта это запрещают заголовками, да и отпечаток у фрейма был бы наш, а не профиля. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:">
+</head>
+<body class="p-telo">
+<div class="p-shapka" id="shapka"></div>
+<!-- Вторая строка (ответ на действие и ссылки из чата) — ПОСТОЯННЫЙ контейнер: раньше ai.js добавлял её в body при
+     каждой перерисовке, и строки копились одна под другой -->
+<div id="niz"></div>
+<script src="i18n.js"></script>
+<script src="podskazka.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="ai.js"></script>
+</body>
+</html>

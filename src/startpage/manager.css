@@ -1,0 +1,49 @@
+/* Менеджер «Все профили»: большая таблица. Строки рисуются только видимые (виртуализация), высота строки фиксирована. */
+.okno.manager { width: min(1060px, 100%); height: min(720px, 100%); flex-direction: column; }
+.m-shapka { display: flex; align-items: center; gap: 12px; padding: 16px 22px 12px; }
+.m-shapka h2 { margin: 0; font-size: var(--fs-16); font-weight: 600; }
+.m-schet { color: var(--dim-2); font-size: var(--fs-12); }
+.m-instr { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.m-instr .pole { width: 220px; }
+/* Первая колонка — галочка выбора строки (массовые операции). Узкая и фиксированная: она не должна отъедать имя профиля. */
+.m-golova, .m-ryad { display: grid; grid-template-columns: 22px minmax(150px, 2.2fr) 96px minmax(110px, 1.2fr) 64px 84px 84px 204px; align-items: center; column-gap: 10px; padding: 0 22px; }
+.m-golova { height: 34px; border-top: var(--bw, 1px) solid var(--line); border-bottom: var(--bw, 1px) solid var(--line); color: var(--dim-2); font-size: var(--fs-10); letter-spacing: .12em; text-transform: uppercase; }
+.m-svitok { flex: 1; overflow-y: auto; position: relative; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; overscroll-behavior: contain; }
+.m-prostor { position: relative; }
+.m-ryad { position: absolute; left: 0; right: 0; height: 54px; border-bottom: var(--bw, 1px) solid var(--line); font-size: var(--fs-13); cursor: default; transition: background var(--t-tap) var(--ease); }
+.m-ryad:hover { background: var(--glass); }
+.m-ryad.on { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.m-imya { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.m-imya .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-imya .gr { color: var(--dim-2); font-size: var(--fs-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-ryad .dim { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-sost { display: inline-flex; align-items: center; gap: 6px; }
+.m-sost::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dim-2); }
+.m-sost.aktiven::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.m-sost.zhivoy::before { background: var(--warn); }
+.m-deistv { display: flex; gap: 6px; justify-content: flex-end; }
+.m-deistv .knopka { height: 28px; padding: 0 10px; font-size: var(--fs-12); }
+.m-kv { width: 18px; height: 18px; padding: 0; border-radius: var(--r-xs); border: var(--bw, 1px) solid var(--line-hi); background: var(--glass); display: grid; place-items: center; cursor: pointer; color: transparent; }
+.m-kv[aria-checked=true] { background: var(--chrome); border-color: transparent; color: var(--on-chrome); }
+.m-niz { display: flex; align-items: center; gap: 12px; padding: 10px 22px; border-top: var(--bw, 1px) solid var(--line); min-height: 56px; flex-wrap: wrap; }
+.m-svodka { color: var(--dim); font-size: var(--fs-12); }
+.m-knopki { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.m-pusto { padding: 40px; text-align: center; color: var(--dim-2); }
+.m-zamok { display: inline-flex; align-items: center; gap: 5px; opacity: .55; }
+
+/* Узкое окно (800 px и меньше): прокси и вкладки уходят из таблицы, чтобы кнопки действий не вылезали за край. Полные данные — в «Настройках» профиля. */
+@media (max-width: 960px) {
+  .m-golova, .m-ryad { grid-template-columns: 22px minmax(120px, 2fr) 90px 84px 84px 204px; }
+  .m-golova > :nth-child(4), .m-ryad > :nth-child(4), .m-golova > :nth-child(5), .m-ryad > :nth-child(5) { display: none; }
+  .m-instr .pole { width: 160px; }
+}
+
+/* Галочка выбора: та же логика, что у .m-kv, но круглая и без текста — она стоит в каждой строке и не должна шуметь */
+.m-gal { width: 18px; height: 18px; padding: 0; border-radius: var(--r-xs); border: var(--bw, 1px) solid var(--line-hi);
+  background: var(--glass); display: grid; place-items: center; cursor: pointer; color: var(--on-chrome);
+  transition: background var(--t-tap) var(--ease), border-color var(--t-tap) var(--ease), transform var(--t-tap) var(--ease); }
+.m-gal:hover { border-color: var(--text); }
+.m-gal:active { transform: scale(.92); }
+.m-gal.on { background: var(--chrome); border-color: transparent; }
+.m-vybrano { color: var(--text); font-size: var(--fs-12); font-weight: 500; }
+.m-status { color: var(--dim); font-size: var(--fs-12); flex-basis: 100%; }

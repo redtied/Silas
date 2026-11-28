@@ -1,0 +1,72 @@
+# Сборка установщика. Главный вопрос здесь не «как красиво», а ЧТО ПОПАДЁТ ВНУТРЬ: в установщик обязано уехать
+# ровно приложение и ничего больше.
+#
+# КАК ЭТО РАБОТАЕТ, если коротко. Установщик собирается НЕ из папки проекта целиком, а из списка `files` ниже.
+# Всё, чего в списке нет, в сборку не попадает в принципе: ни `design/` с нашими записями, ни `src/`, ни `worker/`,
+# ни `scripts/`, ни `.env` с ключами, ни `node_modules` целиком (берутся только рабочие зависимости из `dependencies`).
+# Поэтому удалять ничего не нужно — эти файлы просто не едут. Проверка после сборки одна: посмотреть, что лежит
+# в `release/win-unpacked` (см. README разработчика).
+#
+# ДАННЫЕ ЧЕЛОВЕКА (профили, куки, пароли, темы) в установщике тоже не лежат и лежать не могут: они появляются на его
+# машине в `%APPDATA%\silas` при первом запуске. Установщик их не кладёт и при удалении не трогает — стереть профили
+# молча, потому что человек нажал «удалить программу», было бы кражей его аккаунтов.
+
+appId: com.silas.browser
+productName: Silas
+copyright: Silas · MIT
+
+directories:
+  buildResources: build # иконки и картинки установщика; сами в приложение НЕ попадают
+  output: release
+
+# Что едет в приложение. Белый список, а не «всё кроме»: так случайный новый файл в корне не уедет людям.
+files:
+  - dist/**/*
+  - package.json
+  - '!**/*.map' # карты кода нужны только нам
+  # Чужие библиотеки везут с собой исходники, тесты и типы — человеку они не нужны и только занимают место.
+  # ВАЖНО: файлы лицензий (LICENSE, NOTICE) НЕ трогаем: MIT и подобные требуют сохранять их в поставке.
+  - '!node_modules/**/{test,tests,__tests__,experiment,example,examples,docs}/**'
+  - '!node_modules/**/*.{ts,cts,mts,map,flow}'
+  - '!node_modules/**/*.min.js.map'
+
+asar: true # приложение одним файлом app.asar: и компактнее, и в папке программы не валяется исходник
+
+# Помощник для ВПН (wireproxy, Go, MIT): поднимает туннель WireGuard в пользовательском пространстве и отдаёт его
+# локальным SOCKS5 для профиля. Кладём РЯДОМ с asar, а не внутрь: исполняемый файл из архива не запустить.
+extraResources:
+  - from: vendor
+    to: vendor
+    filter: ['**/*']
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  # Подписи кода пока нет (стоит денег), поэтому SmartScreen при первом скачивании будет пугать. Это честно
+  # написано в README; врать «подписано» нельзя.
+
+nsis:
+  oneClick: false # спрашиваем, куда ставить: браузер для приватности не должен вести себя как «тихая установка»
+  perMachine: false # ставим в профиль пользователя — без запроса прав администратора
+  allowToChangeInstallationDirectory: true
+  allowElevation: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Silas
+  # Данные НЕ удаляем при деинсталляции: в них профили, куки и пароли. Как стереть их руками — написано в README.
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  installerHeader: build/installerHeader.bmp
+  installerSidebar: build/installerSidebar.bmp
+  uninstallerSidebar: build/installerSidebar.bmp
+  artifactName: Silas-${version}-setup.${ext}
+  uninstallDisplayName: Silas ${version}
+  # Язык установщика — АНГЛИЙСКИЙ (1033). Сборку скачивают с GitHub со всего мира, и русский установщик у половины
+  # людей выглядит как чужая программа. Язык самого браузера от этого не зависит: он переключается в настройках.
+  language: '1033'
+  displayLanguageSelector: false

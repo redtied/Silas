@@ -1,0 +1,28 @@
+{
+  "imya": "Кислота",
+  "avtor": "Silas",
+  "versiya": "1.0",
+  "tokeny": {
+    "fon": "#060206",
+    "panel": "#0c040d",
+    "panelNiz": "#120714",
+    "tekst": "#f6e9ff",
+    "steel": "#9b7bb0",
+    "steelHi": "#d9b6ff",
+    "hromTemny": "#5a2a73",
+    "hromSredny": "#c96bff",
+    "hromSvetly": "#f0d4ff",
+    "svechenie": "#c832ff",
+    "kromka": "#c832ff",
+    "opasnost": "#ff4d6a",
+    "p1": "#4ea3ff",
+    "p2": "#35d6a4",
+    "p3": "#ff9f43",
+    "p4": "#ff6b8a",
+    "p5": "#b58cff",
+    "p6": "#e4d04b"
+  },
+  "parametry": { "radius": 0.18, "kromka": "tonkaya", "stekloProzr": 0.05 },
+  "motiv": "znaki",
+  "nastrojkiMotiva": { "znakov": 150, "minimum": 80 }
+}

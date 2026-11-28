@@ -1,0 +1,30 @@
+/* Базовые состояния всех внутренних страниц (дубль блока «Базовые состояния» в src/renderer/tokens.css для Svelte-окон).
+   Что здесь решено раз и навсегда, чтобы не чинить на каждом экране:
+   • курсор: pointer на кликабельном, text в полях, default у выключенного;
+   • фокус с клавиатуры: кольцо видно на чёрном (focus-visible), мышью оно не появляется;
+   • нажимаемая область значка не меньше --hit (28 px), даже если сам значок 14–16: недостающее добирает невидимый ::before. */
+button, [role=button], [role=checkbox], summary, a[href], label[for], .tumbler, .vybor, .knopka, .btn, .razdel, .dd-it, .krest { cursor: pointer; }
+button:disabled, button[aria-disabled=true], .tumbler:disabled, .knopka:disabled, .btn[disabled] { cursor: default; }
+input:not([type=range]):not([type=button]), textarea { cursor: text; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.tumbler, .vernut, .krest, .m-kv, .ikona { position: relative; }
+.tumbler::before, .vernut::before, .krest::before, .m-kv::before, .ikona::before { content: ''; position: absolute; inset: min(0px, calc((var(--hit) - 100%) / -2)); }
+.ikona { width: var(--hit); height: var(--hit); padding: 0; display: inline-grid; place-items: center; }
+
+/* Слайдер (slider.js) — вместо нативного input[type=range]. Всё из токенов; дорожка может быть градиентом через --pol (спектр оттенка, яркость, прозрачность).
+   Нажимаемая область — высота --hit (28), сама дорожка 12, бегунок 18. Заливка прячется, когда задан --pol: у градиента своя «шкала». */
+.sld { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: var(--hit); outline: none; cursor: pointer; touch-action: none; user-select: none; }
+.sld-dor { position: relative; flex: 1 1 auto; height: 12px; border-radius: var(--pill); background: var(--pol, var(--glass)); border: var(--bw, 1px) solid var(--line); transition: box-shadow var(--t) var(--ease); }
+.alfa-obertka .sld-dor { background: var(--pol), repeating-conic-gradient(color-mix(in srgb, var(--text) 20%, transparent) 0 25%, transparent 0 50%) 0 0 / 10px 10px; }
+.sld-zal { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * (100% - 18px + 2 * var(--bw, 1px)) + 9px - var(--bw, 1px)); border-radius: inherit; background: color-mix(in srgb, var(--text) 24%, transparent); pointer-events: none; }
+.sld[style*="--pol"] .sld-zal { display: none; }
+.sld-beg { position: absolute; top: 50%; left: calc(var(--p) * (100% - 18px + 2 * var(--bw, 1px))); width: 18px; height: 18px; margin: -9px 0 0 calc(-1 * var(--bw, 1px)); border-radius: 50%; background: linear-gradient(180deg, var(--text), var(--steel-hi)); border: 1px solid var(--bg); box-shadow: var(--shadow-thumb); pointer-events: none; transition: transform var(--t-tap) var(--ease); }
+.sld.тянут { cursor: grabbing; } .sld.тянут .sld-beg { transform: scale(1.08); }
+.sld:focus-visible .sld-dor { box-shadow: 0 0 0 3px var(--ring-soft); }
+.sld[aria-disabled=true] { opacity: .45; cursor: default; pointer-events: none; }
+.sld-chislo { flex: none; min-width: 4ch; text-align: right; color: var(--dim); font: 500 var(--fs-12) var(--font); font-variant-numeric: tabular-nums; }
+/* Нажатие (design/animacii.md: scale .97) и выключенное: не просто бледное, а пунктирная кромка и снятый курсор — видно, что кнопка неактивна */
+button:not(:disabled):active, .btn:not([disabled]):active, .knopka:not(:disabled):active { transform: scale(.97); }
+button:disabled, .knopka:disabled, .btn[disabled] { opacity: .45; border-style: dashed; cursor: default; }
+

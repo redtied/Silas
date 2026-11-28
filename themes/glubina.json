@@ -1,0 +1,28 @@
+{
+  "imya": "Глубина",
+  "avtor": "Silas",
+  "versiya": "1.0",
+  "tokeny": {
+    "fon": "#00070d",
+    "panel": "#020d16",
+    "panelNiz": "#04121d",
+    "tekst": "#dff0ff",
+    "steel": "#6f93a8",
+    "steelHi": "#a9d4ef",
+    "hromTemny": "#1c4a63",
+    "hromSredny": "#8fd3f4",
+    "hromSvetly": "#e6f7ff",
+    "svechenie": "#29c7ff",
+    "kromka": "#29c7ff",
+    "opasnost": "#ff5f6d",
+    "p1": "#4ea3ff",
+    "p2": "#35d6a4",
+    "p3": "#ff9f43",
+    "p4": "#ff6b8a",
+    "p5": "#b58cff",
+    "p6": "#e4d04b"
+  },
+  "parametry": { "radius": 0.22, "kromka": "tonkaya", "stekloProzr": 0.06 },
+  "motiv": "galaktika",
+  "nastrojkiMotiva": { "tochek": 900, "rukavov": 2, "skorost": 0.012, "parallaks": 0.6, "svechenie": 1, "svyazi": false, "yadro": "#29c7ff" }
+}

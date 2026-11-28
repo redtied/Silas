@@ -1,0 +1,51 @@
+/* Шапка боковой панели — общая для панели ИИ (ai.html) и панели расширения (ext.html). Они устроены одинаково:
+   слева выбор (сервис или расширение), справа значки действий. Один файл, потому что выглядеть они обязаны
+   одинаково: две почти одинаковые панели с разной высотой кнопок — первое, что бросается в глаза.
+
+   Высота 38 px жёстко согласована с ВЫСОТА_ШАПКИ_ПАНЕЛИ в main: панель раскладывает два соседних view, и если
+   высоты разойдутся, между шапкой и содержимым появится щель или шапка срежется. */
+/* Фон обязателен и с запасным значением: токена --panel в теме нет вовсе (ни в tokens.css, ни в темах), и шапка
+   панели выходила ПРОЗРАЧНОЙ — на снимке белая полоса с еле видимыми значками. Пока токен не заведён, держим
+   --bg-raised: это тот же фон, что у шапки браузера. */
+/* Высота НЕ фиксирована: у панели ИИ под шапкой бывает вторая строка со ссылками из ответа, и main раздвигает вьюху
+   под неё (ai.js → ииВысота). Жёсткие 38 px обрезали эту строку, и она лезла на сайт обрывками. */
+.p-telo { margin: 0; min-height: 38px; overflow: hidden; background: var(--panel, var(--bg-raised)); border-left: var(--bw, 1px) solid var(--line);
+  display: flex; flex-direction: column; justify-content: flex-start; }
+.p-telo > .p-shapka { flex: none; height: 38px; }
+.p-shapka { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 8px 0 10px; box-sizing: border-box; min-width: 0; }
+.p-vybor { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+/* Плашка выбора: выбранная светлее. Не выпадашка — выбор должен быть в одно движение, а не в два. */
+.p-plashka { height: 24px; max-width: 150px; padding: 0 10px; border: 0; border-radius: var(--pill); background: transparent; color: var(--dim);
+  font-size: var(--fs-12); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease); }
+.p-plashka:hover { background: var(--glass); color: var(--text); }
+.p-plashka[aria-pressed=true] { background: var(--glass-hi); color: var(--text); }
+.p-pravo { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.p-ik { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--dim); cursor: pointer; transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.p-ik:hover { background: var(--glass); color: var(--text); }
+.p-ik:active { transform: scale(0.92); }
+/* Когда показывать нечего (у расширения нет своей страницы) — короткая строка вместо пустоты */
+/* Вторая строка шапки: короткий ответ на действие и найденные в ответе ссылки. Появляется только когда есть что
+   показать — пустая полоса в узкой шапке съедала бы место у самого сайта. */
+/* Ссылки из ответа: переносятся по строкам, читаются целиком и убираются крестиком. Высоту полосы ограничиваем
+   и даём прокрутку — двадцать ссылок не должны съесть пол-экрана. */
+.p-nizhniy { display: flex; align-items: center; gap: 6px; padding: 2px 8px 8px; flex-wrap: wrap;
+  max-height: 180px; overflow-y: auto; border-top: 1px solid var(--line); margin-top: 2px; }
+.p-nizhniy .p-plashka { max-width: 100%; height: auto; min-height: 22px; padding: 3px 9px; white-space: normal;
+  text-align: left; word-break: break-all; background: var(--glass); color: var(--text); }
+.p-nizhniy .p-plashka:hover { background: var(--glass-hi); }
+/* Крестик «убрать ссылки» всегда в конце строки и не теряется среди них */
+.p-nizhniy .p-ubrat { margin-left: auto; }
+
+.p-pusto { color: var(--dim-2); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Закладки боковой панели («Чат» и «Расширения») — значками: шапка 38 px, и слова при переводе её разорвут.
+   Выбранная закладка держит светлый фон, как выбранная плашка: одно правило вида на обе сущности. */
+.p-zakladki { display: flex; gap: 2px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--line); }
+.p-zak { position: relative; width: 28px; height: 28px; border-radius: var(--r-sm); }
+.p-zak[aria-pressed=true] { background: var(--glass-hi); color: var(--text); }
+/* Кружок непрочитанных: поверх значка, как на кнопке чата в шапке браузера */
+.p-krug { position: absolute; top: -1px; right: -1px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box;
+  border-radius: var(--pill); background: var(--p-1); color: #04070d; font: 600 var(--fs-10) var(--font);
+  display: grid; place-items: center; border: 1.5px solid var(--panel, var(--bg-raised)); }

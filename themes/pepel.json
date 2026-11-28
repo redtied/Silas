@@ -1,0 +1,28 @@
+{
+  "imya": "Пепел",
+  "avtor": "Silas",
+  "versiya": "1.0",
+  "tokeny": {
+    "fon": "#0a0a0a",
+    "panel": "#101010",
+    "panelNiz": "#141414",
+    "tekst": "#ededed",
+    "steel": "#8a8a8a",
+    "steelHi": "#c4c4c4",
+    "hromTemny": "#4a4a4a",
+    "hromSredny": "#cfcfcf",
+    "hromSvetly": "#ffffff",
+    "svechenie": "#ff6a2b",
+    "kromka": "#ff6a2b",
+    "opasnost": "#e0514f",
+    "p1": "#6aa9ff",
+    "p2": "#45d6a0",
+    "p3": "#ffab4d",
+    "p4": "#ff7d95",
+    "p5": "#bb96ff",
+    "p6": "#e8d75a"
+  },
+  "parametry": { "radius": 0.08, "kromka": "tonkaya", "stekloProzr": 0.03, "razmerTeksta": "m" },
+  "motiv": "dozhd",
+  "nastrojkiMotiva": { "plotnost": 0.3, "skorost": 0.45, "yarkost": 0.55 }
+}

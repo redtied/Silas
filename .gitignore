@@ -1,0 +1,21 @@
+node_modules/
+dist/
+# Секреты: приватный ключ подписи Pro, адреса кошельков, токены Cloudflare. Пример без значений — .env.example
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+err.txt
+out.txt
+# Журнал выдачи: готовые ключи Pro и хэши оплативших аккаунтов
+vydacha-zhurnal.jsonl
+
+release/
+
+# Рабочие заметки и настройки инструментов: в публичный репозиторий не едут
+CLAUDE.md
+.claude/
+
+# Помощник ВПН: качается скриптом (npm run vendor) с проверкой sha256, в репозитории ему делать нечего
+vendor/
