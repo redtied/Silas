@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Autofill</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<!-- A dropdown under an input field (main/autofill.ts). The page is OURS and lies in a separate layer over the tab,
+     so the site sees neither it nor the list itself. The data arrives here already selected by main. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file:">
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  #z { margin: 0; padding: 6px; border-radius: 12px; background: color-mix(in srgb, var(--bg, #0d0d13) 94%, transparent); border: 1px solid var(--line, #2a2a36); box-shadow: 0 12px 32px rgba(0,0,0,.5); animation: vh .16s var(--ease, ease-out); }
+  @keyframes vh { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .p { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 8px; cursor: pointer; border: 0; background: transparent; width: 100%; color: var(--text, #e8e8ee); font: inherit; text-align: left; }
+  .p:hover { background: var(--glass-hi, rgba(255,255,255,.08)); }
+  .p svg { flex: none; width: 16px; height: 16px; opacity: .7; }
+  .t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .t b { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t i { font-style: normal; font-size: 11px; color: var(--dim, #8a8a98); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gen b { color: var(--acc, #b8f); }
+</style>
+</head>
+<body>
+<div id="z"></div>
+<script src="autofill.js"></script>
+</body>
+</html>

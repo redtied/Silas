@@ -1,0 +1,38 @@
+{
+  "name": "silas",
+  "productName": "Silas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Silas: a private anti-detect browser",
+  "author": { "name": "Silas", "email": "noreply@users.noreply.github.com" },
+  "homepage": "https://github.com/redtied/Silas",
+  "license": "MIT",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && node scripts/check-languages.mjs && node scripts/check-pages.mjs",
+    "images": "electron scripts/icon.js && electron scripts/dmg-art.js",
+    "dist:win": "npm run build && electron-builder --win --dir --publish never",
+    "vendor": "node scripts/vendor-wireproxy.mjs",
+    "test": "node scripts/test.mjs",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "svelte": "^5.57.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "@noble/curves": "1.9.7",
+    "@walletconnect/sign-client": "^2.26.1",
+    "qrcode-generator": "^2.0.4"
+  }
+}

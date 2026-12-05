@@ -1,0 +1,21 @@
+/* The wallet in the side panel. The main element is the QR: it must be visible to a phone at arm's length,
+   so it takes the whole panel width and is drawn truly WHITE (a phone camera does not like "dark themes"
+   on codes: the contrast drops and the scanner does not catch it). Around it is a thin light frame, so the white square does not hang
+   in emptiness on black. */
+.k-qr { display: block; margin: 4px auto 10px; width: min(240px, 78%); height: auto; image-rendering: pixelated;
+  background: #fff; padding: 10px; box-sizing: content-box; border-radius: var(--r); border: 1px solid var(--line-hi); }
+.k-step { display: flex; gap: 8px; align-items: flex-start; padding: 2px 14px 8px; color: var(--dim); font-size: var(--fs-12); line-height: 1.45; }
+.k-step b { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--glass-hi); color: var(--text); font: 600 var(--fs-11) var(--font); }
+/* The account and network: monospace, so the address is read and checked by characters, not "looks like mine" */
+.k-count { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; min-width: 0; }
+.k-count code { font-family: var(--font-m, ui-monospace, monospace); font-size: var(--fs-12); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent); }
+.k-set { flex: none; padding: 2px 7px; border-radius: var(--pill); background: var(--glass-hi); color: var(--dim);
+  font-size: var(--fs-10); letter-spacing: .04em; }
+.k-sites { padding: 0 14px 10px; color: var(--dim-2); font-size: var(--fs-11); line-height: 1.5; word-break: break-all; }
+/* The network choice for the profile's sites: a dark field in the panel style (the system look of select does not fit here) */
+.c-set { margin: 0 14px 12px; width: calc(100% - 28px); padding: 8px 10px; border-radius: var(--r, 10px); background: var(--sunken, #0c0c12); color: var(--text, #f2f2f5); border: var(--bw, 1px) solid var(--line, rgba(255,255,255,.12)); font: inherit; font-size: var(--fs-12, 12px); }
+.c-set:focus { outline: none; border-color: var(--line-hi, rgba(255,255,255,.3)); }

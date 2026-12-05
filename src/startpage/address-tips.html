@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Suggestions</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<!-- The address bar suggestion list (main/address-suggestions.ts). The page is ours, in its own layer over the tab: the site does not see it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file:">
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; font: 400 14px Onest, system-ui, sans-serif; }
+  #z { margin: 0; padding: 6px; list-style: none; border-radius: 14px; background: color-mix(in srgb, var(--bg, #0d0d13) 94%, transparent); border: 1px solid var(--line-hi, #2a2a36); box-shadow: 0 14px 36px rgba(0,0,0,.5); animation: vh .16s var(--ease, ease-out); }
+  @keyframes vh { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  li { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer; color: var(--text, #e8e8ee); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  li svg { flex: none; width: 14px; height: 14px; opacity: .55; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  li.on, li:hover { background: var(--glass-hi, rgba(255,255,255,.09)); }
+</style>
+</head>
+<body>
+<ul id="z"></ul>
+<script src="address-tips.js"></script>
+</body>
+</html>

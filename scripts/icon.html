@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The app icon drawer. Opened by a hidden window from scripts/icon.js and returns a ready PNG as a string.
+     We take OUR mark from dist/startpage/mark.js and do not redraw it: the icon must match the letter in the header
+     and on the start page to the pixel. The Unbounded font is loaded by the same fonts.css, otherwise canvas silently draws with the system one. -->
+<link rel="stylesheet" href="../dist/startpage/fonts.css">
+<script src="../dist/startpage/mark.js"></script>
+<script>
+  // inset: share of the canvas left empty around the tile (macOS wants ~10% of transparent margin on every side, Windows draws the tile edge to edge).
+  async function draw(size, variant = 'C', inset = 0) {
+    await document.fonts.load('700 100px Unbounded', 'S')
+    const c = document.createElement('canvas')
+    c.width = c.height = size
+    const g = c.getContext('2d')
+    // A rounded square across the whole tile, without a ring at the edge: Windows puts the icon into its own grid itself, and our
+    // own rim inside it reads as an extra frame. A 22% radius is like system app tiles.
+    const pad = Math.round(size * inset), tile = size - pad * 2
+    g.beginPath()
+    g.roundRect(pad, pad, tile, tile, tile * 0.225)
+    g.clip()
+    // The black tile, as the owner wants it (the old look): near-black gradient, the striped silver S on it. The transparent margin (inset) is only for the macOS png.
+    const bgGradient = g.createLinearGradient(0, pad, 0, size - pad)
+    bgGradient.addColorStop(0, '#0d0d13')
+    bgGradient.addColorStop(1, '#030305')
+    g.fillStyle = bgGradient
+    g.fillRect(pad, pad, tile, tile)
+    // The letter takes ~60% of the mark canvas, so we take the canvas BIGGER than the tile (1.08): so the S itself comes out about 2/3 of the tile.
+    // At 0.68 it was a tiny dot in the middle of a black square, and in the taskbar the icon looked empty (12-03).
+    const markCanvas = mark(Math.round(tile * 0.80), variant) // without a frame: we do not pass the fourth argument
+    g.drawImage(markCanvas, Math.round((size - markCanvas.width) / 2), Math.round((size - markCanvas.height) / 2))
+    return c.toDataURL('image/png')
+  }
+</script>

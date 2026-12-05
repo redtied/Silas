@@ -1,0 +1,78 @@
+# Builds Silas for Windows, macOS and Linux on every push and pull request; a tag like v1.0.0 also publishes a GitHub release.
+# The builds are unsigned (no code-signing certificates yet), which the README says openly.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  package:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, script: 'dist:win', artifacts: '' }
+          - { os: macos-latest, script: 'dist:mac', artifacts: 'release/*.dmg' }
+          - { os: ubuntu-latest, script: 'dist:linux', artifacts: "release/*.AppImage\nrelease/*.deb" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      # The VPN helper (wireproxy) for this system, downloaded from the official release and checked by sha256.
+      - run: npm run vendor
+      # The tail of the build log goes into a public annotation when the build fails: the full log needs a sign-in to GitHub, and the cause must be visible to everyone.
+      - shell: bash
+        run: |
+          set +e
+          npm run ${{ matrix.script }} 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" != "0" ]; then
+            echo "::error title=build failed (${{ matrix.os }})::$(grep -v '^$' build.log | tail -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          fi
+          echo "::notice title=release folder::$(ls release 2>&1 | tr '\n' ' ')"
+          exit $code
+        env:
+          # Public values the build embeds (Pro verification keys, Worker addresses, WalletConnect project id); empty in forks.
+          SILAS_PRO_PUBKEYS: ${{ vars.SILAS_PRO_PUBKEYS }}
+          SILAS_PAY_URLS: ${{ vars.SILAS_PAY_URLS }}
+          SILAS_WC_PROJECT: ${{ vars.SILAS_WC_PROJECT }}
+          SILAS_UPDATE_URL: ${{ vars.SILAS_UPDATE_URL }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - if: matrix.artifacts != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: silas-${{ runner.os }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

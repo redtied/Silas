@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="start.settings">Settings</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<!-- The settings window: an internal page in a tab (like the start page). The scripts are external, so the CSP has no 'unsafe-inline'
+     for script-src. The window.silasStart bridge is given by preload only to pages from the startpage directory. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:; media-src file:">
+</head>
+<body>
+<!-- Overlay: the page lives in a transparent whole-window view (main/settings-window.ts). The backdrop darkens the tab under the panel. -->
+<div class="page" id="page"><div class="window" id="window">
+  <nav class="side" id="side"></nav>
+  <div class="body">
+    <div class="header">
+      <div><h2 id="heading"></h2><div class="pod" id="subheading"></div></div>
+      <div class="right" id="right"></div>
+    </div>
+    <div class="scroll js-strip" id="scroll"></div>
+  </div>
+
+</div></div>
+
+<!-- The profile mark dialog: seven presets, a custom color, a picture (design/proba-color.html) -->
+<div class="mveil" id="mveil"><div class="mdlg js-strip">
+  <h2 data-t="mark.title">Tag and avatar</h2>
+    <h3 data-t="mark.h3">Profile tag</h3>
+    <div class="presets" id="dots"></div>
+    <div class="face">
+      <span class="avatar" id="face-prev"></span>
+      <button type="button" class="own" id="f-open" aria-expanded="false"><span class="avatar" id="av-button"></span><span data-t="mark.ownColor">Custom color</span><span class="code" id="face-code">#4ea3ff</span></button>
+      <button type="button" class="cbtn" id="f-img" data-t="mark.image">Image</button>
+      <button type="button" class="cbtn" id="f-img-del" data-t="mark.remove" hidden>Remove</button>
+    </div>
+    <div class="dialog" id="dialog" hidden>
+      <div class="top">
+        <span class="avatar" id="av-large"></span>
+        <span class="column">
+          <label class="hexField" id="hexField"><span>#</span><input id="hex" maxlength="7" spellcheck="false" placeholder="4ea3ff" autocomplete="off"></label>
+          <div class="caption" id="caption" data-t="mark.hexHint">You can paste it with or without the #, three or six digits</div>
+        </span>
+      </div>
+      <div class="types" id="types"></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.hue">Hue</span><b id="v-h">208°</b></div>
+        <!-- The hue spectrum uses fixed hex deliberately (confirmed 2026-11-15): this is a color choice scale, not styling, do not "polish" it to theme tokens. -->
+        <div class="sld" id="h" data-min="0" data-max="360" data-value="208" style="--pol:linear-gradient(90deg,#f44,#fd4,#4f6,#4ff,#46f,#f4f,#f44)"></div></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.sat">Saturation</span><b id="v-s">100%</b></div><div class="sld" id="s" data-min="0" data-max="100" data-value="100"></div></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.light">Lightness</span><b id="v-l">65%</b></div><div class="sld" id="l" data-min="0" data-max="100" data-value="65"></div></div>
+      <div class="sliderRow" id="block-alpha" hidden><div class="sliderHead"><span data-t="mark.alpha">Opacity</span><b id="v-a">60%</b></div>
+        <div class="alpha-wrapper"><div class="sld" id="a" data-min="5" data-max="100" data-value="60"></div></div></div>
+      <div class="footer">
+        <span class="tri"></span>
+        <button type="button" class="btn" id="f-dialog-done" data-t="mark.done">Done</button>
+      </div>
+    </div>
+
+  <div class="err" id="err-mark"></div>
+  <div class="footer"><button type="button" class="btn" id="mark-cancel" data-t="mark.cancel">Cancel</button><button type="button" class="btn main" id="mark-done" data-t="mark.apply">Apply</button></div>
+</div></div>
+
+
+
+<!-- Proxy list import: host:port:login:password line by line -->
+<div class="mveil" id="iveil"><div class="mdlg js-strip">
+  <h2 data-t="pimp.title">Import proxies</h2>
+  <p class="status" style="margin:0 0 10px" data-t-html="pimp.hint">One per line: <span class="value">host:port:login:password</span> or <span class="value">host:port</span>. You can prefix socks5:// or http://. Passwords are encrypted right away.</p>
+  <textarea class="field" id="itext" spellcheck="false" placeholder="185.44.12.9:8080:user:pass"></textarea>
+  <div class="err" id="ierr"></div>
+  <div class="footer"><button type="button" class="btn" id="i-cancel" data-t="pimp.cancel">Cancel</button><button type="button" class="btn main" id="i-done" data-t="pimp.go">Import</button></div>
+</div></div>
+
+<script src="i18n.js"></script>
+<script src="scrollbar.js"></script>
+<script src="tooltip.js"></script>
+<script src="mark.js"></script>
+<script src="color.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="slider.js"></script>
+<script src="label.js"></script>
+<script src="motif.js"></script>
+<script src="motif-signs.js"></script>
+<script src="motif-galaxy.js"></script>
+<script src="motif-rain.js"></script>
+<script src="motif-ship.js"></script>
+<script src="motif-neon.js"></script>
+<script src="motif-liquid.js"></script>
+<script src="cursor.js"></script>
+<script src="motif-net.js"></script>
+<script src="sections-account.js"></script>
+<script src="sections-backups.js"></script>
+<script src="sections-sites.js"></script>
+<script src="sections-hotkeys.js"></script>
+<script src="sections-app.js"></script>
+<script src="sections-pro-features.js"></script>
+<script src="sections-passwords.js"></script>
+<script src="sections-pro.js"></script>
+<script src="overlay.js"></script>
+<!-- settings.js goes LAST: it calls overlay() at once and reads the sections from neighboring files -->
+<script src="settings.js"></script>
+</body>
+</html>

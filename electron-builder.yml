@@ -1,0 +1,85 @@
+# Installer build. The main question here is not "how pretty" but WHAT GOES INSIDE: the installer must carry
+# exactly the app and nothing more.
+#
+# HOW IT WORKS, briefly. The installer is built NOT from the whole project folder but from the `files` list below.
+# Anything not in the list does not get into the build at all: neither `design/` with our notes, nor `src/`, nor `worker/`,
+# nor `scripts/`, nor `.env` with keys, nor `node_modules` entirely (only the runtime dependencies from `dependencies` are taken).
+# So nothing needs to be deleted: these files simply do not ship. There is one check after the build: look at what lies
+# in `release/win-unpacked` (see the developer README).
+#
+# THE USER'S DATA (profiles, cookies, passwords, themes) does not lie in the installer either and cannot: it appears on their
+# machine in `%APPDATA%\silas` on first launch. The installer does not put it there and does not touch it on uninstall: erasing profiles
+# silently because the user pressed "uninstall" would be theft of their accounts.
+
+appId: com.silas.browser
+productName: Silas
+copyright: Silas · MIT
+
+directories:
+  buildResources: build # installer icons and pictures; they do NOT get into the app themselves
+  output: release
+
+# What goes into the app. A whitelist, not "everything except": so a random new file in the root does not ship to people.
+files:
+  - dist/**/*
+  - assets/fonts/*
+  - assets/backgrounds/*.jpg # pictures of built-in themes (public domain), see themes.ts: bringBackgrounds
+  - package.json
+  - '!**/*.map' # code maps are needed only by us
+  # Other people's libraries carry sources, tests and types with them: the user does not need them and they only take space.
+  # IMPORTANT: license files (LICENSE, NOTICE) are NOT touched: MIT and the like require keeping them in the distribution.
+  - '!node_modules/**/{test,tests,__tests__,experiment,example,examples,docs}/**'
+  - '!node_modules/**/*.{ts,cts,mts,map,flow}'
+  - '!node_modules/**/*.min.js.map'
+
+afterPack: scripts/after-pack.cjs # ad-hoc signature for the macOS app (see the script)
+
+asar: true # the app as one app.asar file: both more compact and no source lying in the program folder
+
+# The VPN helper (wireproxy, Go, MIT): brings up a WireGuard tunnel in user space and gives it out as
+# a local SOCKS5 for the profile. Put NEXT TO the asar, not inside: an executable cannot be launched from an archive.
+extraResources:
+  - from: vendor
+    to: vendor
+    filter: ['**/*']
+
+# Windows: the app folder (release/win-unpacked). The installer for Windows is a separate small wizard that unpacks this folder; it is not part of this repository.
+win:
+  icon: build/icon.ico
+  target:
+    - target: dir
+      arch: [x64]
+
+# macOS: a dmg for both Intel and Apple Silicon. There is no Apple signing yet ($99 a year): the app is unsigned, so Gatekeeper shows
+# "cannot be opened": right click -> Open once. This is honestly written in the README; saying "signed" would be lying.
+mac:
+  icon: build/icon.png
+  category: public.app-category.productivity
+  identity: null
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  artifactName: Silas-${version}-mac-${arch}.${ext}
+
+# Linux: an AppImage (runs anywhere, no install) and a deb. Secret storage uses the system keyring (libsecret); without one the app
+# says that encryption is unavailable instead of writing secrets in plain text.
+linux:
+  icon: build/icon.png
+  category: Network
+  maintainer: Silas
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  artifactName: Silas-${version}-linux-${arch}.${ext}
+
+# The macOS disk image: a styled window (our background with the arrow), the app on the left, the Applications folder on the right.
+dmg:
+  title: Silas
+  background: build/dmg-background.png
+  iconSize: 112
+  window: { width: 660, height: 420 }
+  contents:
+    - { x: 180, y: 215, type: file }
+    - { x: 480, y: 215, type: link, path: /Applications }

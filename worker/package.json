@@ -1,0 +1,17 @@
+﻿{
+  "name": "silas-pay",
+  "private": true,
+  "description": "Pro purchase Worker: orders, cashier, key issuing",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "schema:local": "wrangler d1 execute silas-pay --local --file=schema.sql",
+    "schema:remote": "wrangler d1 execute silas-pay --remote --file=schema.sql",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5",
+    "typescript": "^7",
+    "wrangler": "^4"
+  }
+}

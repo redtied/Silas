@@ -1,0 +1,42 @@
+// The fingerprint contract: assembled by main (fingerprint/index.ts) and applied by preload (fingerprint/inject.ts).
+// Client Hints: ONE source for both JS (navigator.userAgentData) and the HTTP Sec-CH-UA-* headers.
+// The brand order and the GREASE brand are fixed here, so the header and JS match character by character.
+export interface ClientHints {
+  brands: { brand: string; version: string }[] // low entropy: major versions
+  fullVersionList: { brand: string; version: string }[]
+  mobile: boolean
+  platform: string
+  platformVersion: string
+  architecture: string
+  bitness: string
+  model: string
+  uaFullVersion: string
+  navigatorPlatform: string // navigator.platform
+}
+
+export interface Fingerprint {
+  ch: ClientHints
+  userAgent: string
+  chromeMajor: string
+  chromeFull: string
+  languages: string[]
+  hardwareConcurrency: number
+  deviceMemory: number
+  screen: { width: number; height: number; availHeight: number; colorDepth: number }
+  webglVendor: string
+  webglRenderer: string
+  // The canvas noise seed: the profile's own, one for everyone in "Privacy" mode.
+  seed: number
+  // The device preset (MacBook): the font set we answer "present" for (otherwise ordinary Windows), and the screen pixel density
+  fonts?: string[]
+  dpr?: number
+  touch?: number // maxTouchPoints of the phone preset
+  // The iPhone preset: Safari has no Client Hints, navigator.userAgentData, deviceMemory or window.chrome: they must be removed, not faked
+  ios?: boolean
+  // The name of the one-time bridge to main for the permissions.query spoof (created by preload; the spoof takes the function and removes the name from window at once)
+  permissionsBridge?: string
+  // The ready source that applies the worker spoof (made in preload from fp: the spoof function itself must stay self-contained, so it gets it as data)
+  workerPrelude?: string
+  // A Windows fingerprint on a machine that is not Windows (a Mac, Linux): the Windows-only fonts (Calibri, Cambria) are brought as metric-compatible open fonts under the Windows names
+  winFonts?: boolean
+}

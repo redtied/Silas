@@ -1,0 +1,30 @@
+/* Base states of all internal pages (a duplicate of the "Base states" block in src/renderer/tokens.css for Svelte windows).
+   What is decided here once and for all, so as not to fix it on every screen:
+   - cursor: pointer on clickable, text in fields, default on disabled;
+   - keyboard focus: the ring is visible on black (focus-visible), it does not appear with the mouse;
+   - an icon's pressable area is not less than --hit (28 px) even if the icon itself is 14-16: the missing part is added by an invisible ::before. */
+button, [role=button], [role=checkbox], summary, a[href], label[for], .toggle, .choice, .button, .btn, .section, .dd-it, .cross { cursor: pointer; }
+button:disabled, button[aria-disabled=true], .toggle:disabled, .button:disabled, .btn[disabled] { cursor: default; }
+input:not([type=range]):not([type=button]), textarea { cursor: text; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.toggle, .restore, .cross, .m-kv, .icon { position: relative; }
+.toggle::before, .restore::before, .cross::before, .m-kv::before, .icon::before { content: ''; position: absolute; inset: min(0px, calc((var(--hit) - 100%) / -2)); }
+.icon { width: var(--hit); height: var(--hit); padding: 0; display: inline-grid; place-items: center; }
+
+/* The slider (slider.js) instead of the native input[type=range]. All from tokens; the track may be a gradient via --pol (hue spectrum, brightness, transparency).
+   The pressable area is --hit tall (28), the track itself 12, the thumb 18. The fill hides when --pol is set: a gradient has its own "scale". */
+.sld { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: var(--hit); outline: none; cursor: pointer; touch-action: none; user-select: none; }
+.sld-track { position: relative; flex: 1 1 auto; height: 12px; border-radius: var(--pill); background: var(--pol, var(--glass)); border: var(--bw, 1px) solid var(--line); transition: box-shadow var(--t) var(--ease); }
+.alpha-wrapper .sld-track { background: var(--pol), repeating-conic-gradient(color-mix(in srgb, var(--text) 20%, transparent) 0 25%, transparent 0 50%) 0 0 / 10px 10px; }
+.sld-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * (100% - 18px + 2 * var(--bw, 1px)) + 9px - var(--bw, 1px)); border-radius: inherit; background: color-mix(in srgb, var(--text) 24%, transparent); pointer-events: none; }
+.sld[style*="--pol"] .sld-fill { display: none; }
+.sld-thumb { position: absolute; top: 50%; left: calc(var(--p) * (100% - 18px + 2 * var(--bw, 1px))); width: 18px; height: 18px; margin: -9px 0 0 calc(-1 * var(--bw, 1px)); border-radius: 50%; background: linear-gradient(180deg, var(--text), var(--steel-hi)); border: 1px solid var(--bg); box-shadow: var(--shadow-thumb); pointer-events: none; transition: transform var(--t-tap) var(--ease); }
+.sld.dragging { cursor: grabbing; } .sld.dragging .sld-thumb { transform: scale(1.08); }
+.sld:focus-visible .sld-track { box-shadow: 0 0 0 3px var(--ring-soft); }
+.sld[aria-disabled=true] { opacity: .45; cursor: default; pointer-events: none; }
+.sld-number { flex: none; min-width: 4ch; text-align: right; color: var(--dim); font: 500 var(--fs-12) var(--font); font-variant-numeric: tabular-nums; }
+/* Press (design/animacii.md: scale .97) and disabled: not just pale but a dashed edge and a removed cursor: it is visible that the button is inactive */
+button:not(:disabled):active, .btn:not([disabled]):active, .button:not(:disabled):active { transform: scale(.97); }
+button:disabled, .button:disabled, .btn[disabled] { opacity: .45; border-style: dashed; cursor: default; }
+

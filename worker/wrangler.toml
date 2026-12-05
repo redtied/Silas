@@ -1,0 +1,27 @@
+# The Pro purchase Worker. Free Workers and D1 plans.
+# Secrets (wallet addresses, the issue pass, salt, the TronGrid key, Telegram) do NOT lie here:
+#   in production - npx wrangler secret put NAME   (entered by the owner)
+#   locally       - the .dev.vars file nearby (in .gitignore), the sample is .dev.vars.example
+name = "silas-pay"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+
+# A public address is needed: the browser creates orders and takes keys through it. We set it explicitly so as not to depend on defaults.
+workers_dev = true
+# But we turn the preview addresses OFF. By default Cloudflare leaves every past Worker version reachable at its own
+# separate address. For a cashier this is a hole: an old version with an old database schema or an already fixed bug keeps
+# accepting requests, and nobody remembers it. Exactly one version must accept money: the one published now.
+preview_urls = false
+
+# The cashier: reading the chains once a minute
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "silas-pay"
+# The database id is printed by `npx wrangler d1 create silas-pay`; the owner enters it. A local check does not need it.
+database_id = "37982b85-a129-4425-936c-623883def2dc"
+
+[observability]
+enabled = true

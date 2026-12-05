@@ -1,0 +1,28 @@
+{
+  "name": "Acid",
+  "author": "Silas",
+  "version": "1.0",
+  "tokens": {
+    "background": "#060206",
+    "panel": "#0c040d",
+    "panelBottom": "#120714",
+    "text": "#f6e9ff",
+    "steel": "#9b7bb0",
+    "steelHi": "#d9b6ff",
+    "chromeDark": "#5a2a73",
+    "chromeMedium": "#c96bff",
+    "chromeLight": "#f0d4ff",
+    "glow": "#c832ff",
+    "edge": "#c832ff",
+    "danger": "#ff4d6a",
+    "p1": "#4ea3ff",
+    "p2": "#35d6a4",
+    "p3": "#ff9f43",
+    "p4": "#ff6b8a",
+    "p5": "#b58cff",
+    "p6": "#e4d04b"
+  },
+  "params": { "radius": 0.18, "edge": "thin", "glassAlpha": 0.05 },
+  "motif": "signs",
+  "settingsMotif": { "signs": 150, "minimum": 80 }
+}

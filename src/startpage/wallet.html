@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="wallet.tabTitle">Silas · wallet</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="wallet.css">
+<!-- The wallet in the side panel (main/side-panel.ts, the "Wallet" tab). There are no private keys here and there will not be:
+     the wallet on the phone signs, and this page only shows the QR and the connection state. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file:">
+</head>
+<body class="c-body">
+<div id="wallet"></div>
+<script src="i18n.js"></script>
+<script src="tooltip.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="wallet.js"></script>
+</body>
+</html>

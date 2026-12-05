@@ -1,0 +1,51 @@
+/* The side panel header is shared by the AI panel (ai.html) and the extension panel (ext.html). They are built the same:
+   a choice on the left (a service or an extension), action icons on the right. One file, because they must look
+   the same: two nearly identical panels with different button heights are the first thing that catches the eye.
+
+   The 38 px height is rigidly agreed with PANEL_HEADER_HEIGHT in main: the panel lays out two neighboring views, and if
+   the heights diverge, a gap appears between the header and the content or the header gets cut. */
+/* The background is mandatory and with a fallback value: the theme has no --panel token at all (neither in tokens.css nor in themes), and the panel
+   header came out TRANSPARENT: in the screenshot a white strip with barely visible icons. Until the token is introduced, we hold
+   --bg-raised: it is the same background as the browser header's. */
+/* The height is NOT fixed: the AI panel may have a second row under the header with links from the answer, and main expands the view
+   for it (ai.js -> aiHeight). A rigid 38 px cut this row off, and it climbed onto the site in scraps. */
+.p-body { margin: 0; min-height: 38px; overflow: hidden; background: var(--panel, var(--bg-raised)); border-left: var(--bw, 1px) solid var(--line);
+  display: flex; flex-direction: column; justify-content: flex-start; }
+.p-body > .p-header { flex: none; height: 38px; }
+.p-header { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 8px 0 10px; box-sizing: border-box; min-width: 0; }
+.p-choice { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+/* The choice plate: the chosen one is lighter. Not a dropdown: the choice must take one motion, not two. */
+.p-plate { height: 24px; max-width: 150px; padding: 0 10px; border: 0; border-radius: var(--pill); background: transparent; color: var(--dim);
+  font-size: var(--fs-12); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease); }
+.p-plate:hover { background: var(--glass); color: var(--text); }
+.p-plate[aria-pressed=true] { background: var(--glass-hi); color: var(--text); }
+.p-right { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.p-ik { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--dim); cursor: pointer; transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.p-ik:hover { background: var(--glass); color: var(--text); }
+.p-ik:active { transform: scale(0.92); }
+/* When there is nothing to show (the extension has no page of its own): a short line instead of emptiness */
+/* The second header row: a short answer to an action and links found in the answer. It appears only when there is something
+   to show: an empty strip in a narrow header would eat room from the site itself. */
+/* Links from the answer: wrapped by lines, read whole and removed with a cross. We limit the strip height
+   and give scrolling: twenty links must not eat half the screen. */
+.p-lower { display: flex; align-items: center; gap: 6px; padding: 2px 8px 8px; flex-wrap: wrap;
+  max-height: 180px; overflow-y: auto; border-top: 1px solid var(--line); margin-top: 2px; }
+.p-lower .p-plate { max-width: 100%; height: auto; min-height: 22px; padding: 3px 9px; white-space: normal;
+  text-align: left; word-break: break-all; background: var(--glass); color: var(--text); }
+.p-lower .p-plate:hover { background: var(--glass-hi); }
+/* The "remove links" cross is always at the end of the row and does not get lost among them */
+.p-lower .p-remove { margin-left: auto; }
+
+.p-empty { color: var(--dim-2); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The side panel tabs ("Chat" and "Extensions") as icons: the header is 38 px, and words would tear it apart in translation.
+   The chosen tab holds a light background, like the chosen plate: one look rule for both entities. */
+.p-bookmarks { display: flex; gap: 2px; flex: none; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--line); }
+.p-pin { position: relative; width: 28px; height: 28px; border-radius: var(--r-sm); }
+.p-pin[aria-pressed=true] { background: var(--glass-hi); color: var(--text); }
+/* The unread dot: over the icon, as on the chat button in the browser header */
+.p-circle { position: absolute; top: -1px; right: -1px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box;
+  border-radius: var(--pill); background: var(--p-1); color: #04070d; font: 600 var(--fs-10) var(--font);
+  display: grid; place-items: center; border: 1.5px solid var(--panel, var(--bg-raised)); }

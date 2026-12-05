@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="agent.title">AI agent</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="agent.css">
+<!-- The AI agent panel (main/agent.ts). The page is ours, it never sees the API key: the user enters it once, afterwards main uses it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file:">
+</head>
+<body class="a-body">
+<div id="agent"></div>
+<script src="i18n.js"></script>
+<script src="ui.js"></script>
+<script src="agent.js"></script>
+</body>
+</html>

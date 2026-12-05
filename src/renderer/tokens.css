@@ -1,0 +1,108 @@
+/* The only place for the browser UI colors/sizes/timings.
+   The direction is design/design.md (the elesh style): a black base, a holo sheen as the brand's signature,
+   glass with a lit edge. We do not take red #ff2d46.
+
+   WHY tokens and not rgba in place: the sheen and glass are found in the header, the profile panel
+   and on the start page. While the values lived in place, the header drifted from the start page after
+   every edit. Change the palette: change it here (and duplicate in src/startpage/index.html:
+   that page is deliberately standalone and imports no tokens of its own). */
+:root {
+  /* Background. Pure black as on the start page, the panel slightly raised: not with grey but almost imperceptibly. */
+  --bg: #000;
+  --bg-raised: #07070b;
+  --bg-sunken: #0b0b11;
+
+  /* Glass: fill + edge. hi is the hover/active state. */
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-hi: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-hi: rgba(255, 255, 255, 0.16);
+
+  /* Text. The contrast is computed, not guessed: --dim on --bg-raised is about 5.6:1, --dim-2 about 4.6:1:
+     do not go lower, otherwise at night on a laptop panel the captions vanish. */
+  --text: #f2f2f5;
+  --dim: rgba(242, 242, 245, 0.62);
+  --dim-2: rgba(242, 242, 245, 0.52);
+
+  /* The brand accent is CHROME. The pearly holo sheen was rejected on 2026-11-13: it was taken
+     from React Bits frames, while elesh itself and voidcode.pro have a monochrome interface, and
+     "expensive" there is drawn out with silver, not a rainbow. For a privacy browser a rainbow also
+     reads as a toy. There is no color in the interface at all: color is given to the profile marks (below). */
+  --chrome: linear-gradient(135deg, #5c5c66 0%, #c9c9d2 26%, #fff 44%, #8e8e96 58%, #d7d7de 76%, #5c5c66 100%);
+  --steel: #8e8e96;
+  --steel-hi: #c9c9d2;
+  /* A soft glow behind active elements: a "live" black instead of a flat fill. */
+  --glow: radial-gradient(closest-side, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04) 60%, transparent);
+  --ring: rgba(255, 255, 255, 0.5);
+  --ring-soft: rgba(255, 255, 255, 0.12);
+
+  /* The ONLY colored place in the entire interface is the profile mark (the avatar circle, the edge
+     of the active tab, the dot by the address bar). This way color works for a feature: glance at the header,
+     and you see which account you are in. Color appears nowhere else, otherwise the mark would stop
+     being noticeable. Chosen for a black background, brightness evened out: none "screams" louder. */
+  --p-1: #4ea3ff;
+  --p-2: #35d6a4;
+  --p-3: #ff9f43;
+  --p-4: #ff6b8a;
+  --p-5: #b58cff;
+  --p-6: #e4d04b;
+
+  /* A service token ONLY for the irreversible "Delete". Red as an accent was rejected (design.md, "Accent");
+     this one shade lives on the delete button and nowhere else, otherwise it competes with the profile marks. */
+  --danger: #d8565f;
+
+  /* Static tokens (a duplicate of shared/tokens.ts -> STATIC_TOKENS: a theme issues the same ones, this is a reserve before it is applied) */
+  --ok: #4ee08a; --warn: #e0c24e;
+  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px; --fs-16: 16px; --fs-18: 18px; --fs-20: 20px; --fs-26: 26px;
+  --hit: 28px;
+  --scrim: rgba(0, 0, 0, 0.6); --scrim-strong: rgba(0, 0, 0, 0.78);
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.6); --shadow-menu: 0 26px 60px -16px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.6);
+  --shadow-win: 0 40px 90px -30px #000; --shadow-card: 0 24px 56px -18px #000; --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.7); --shadow-text: 0 1px 14px rgba(0, 0, 0, 0.45);
+  --t-in: 220ms; --t-out: 150ms; --t-fade: 120ms; --ease-out: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Radii */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 18px;
+  --pill: 999px;
+  /* The old name: the header still depends on it. To be removed when the header is rewritten on --r. */
+  --radius: 12px;
+
+  /* Motion. One for the whole app, do not set values by eye. */
+  --t-tap: 120ms;
+  --t: 200ms;
+  --t-panel: 320ms;
+  --t-in: 220ms;   /* the entry of the settings overlay */
+  --t-out: 150ms;  /* exit: one and a half times faster than entry */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Fonts: a heading one with character and a calm one for text. Local woff2, see fonts.css. */
+  --font-h: 'Unbounded', system-ui, 'Segoe UI', sans-serif;
+  --font: 'Onest', system-ui, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-tap: 0ms;
+    --t: 0ms;
+    --t-panel: 0ms;
+  }
+}
+
+/* Base states (a duplicate of src/startpage/base.css for internal pages): cursor, focus ring, a pressable icon area >= --hit */
+button, [role=button], [role=checkbox], summary, a[href], label[for] { cursor: pointer; }
+button:disabled, button[aria-disabled=true] { cursor: default; }
+input:not([type=range]), textarea { cursor: text; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.x, .zoom, .kn { position: relative; }
+.x::before, .zoom::before, .kn::before { content: ''; position: absolute; inset: min(0px, calc((var(--hit) - 100%) / -2)); }
+
+/* Overlay layer exit (main/layer.ts + preload/layer.ts): played by the page, duration --t / 1.5 (one and a half times faster than entry), the exit curve --ease-out */
+html.leave #app > * { animation: layer-leave calc(var(--t) / 1.5) var(--ease-out) forwards !important; }
+@keyframes layer-leave { to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+
+/* Press (design/animacii.md: scale .97) and disabled: not just pale but a dashed edge and a removed cursor: it is visible that the button is inactive */
+button:not(:disabled):active, .btn:not([disabled]):active, .button:not(:disabled):active { transform: scale(.97); }
+button:disabled, .button:disabled, .btn[disabled] { opacity: .45; border-style: dashed; cursor: default; }

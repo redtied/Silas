@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="chat2.tabTitle">Silas · chat</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="chat.css">
+<!-- The content of the side panel's "Chat" tab (main/side-panel.ts). The page is ours, in an ordinary partition: the correspondence
+     belongs to the browser account, not to a profile. It does not go outside at all: main talks to relays. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file:">
+</head>
+<body class="c-body">
+<div id="chat"></div>
+<script src="i18n.js"></script>
+<script src="tooltip.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

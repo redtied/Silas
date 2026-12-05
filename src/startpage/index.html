@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="start.tabTitle">New tab</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<!-- The start page is standalone: an ordinary page in a tab (the profile partition), without access to
+     window.silas. The tokens are duplicated from renderer/tokens.css: it cannot be included here, it is
+     bundled by vite. If you change the palette, change it in both places. The scripts are external (files nearby), so
+     the CSP has no 'unsafe-inline' for script-src: inline code on this page will not run. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:; media-src file:">
+<style>
+  :root {
+    --bg: #000; --glass: rgba(255,255,255,.055); --glass-hi: rgba(255,255,255,.1);
+    --line: rgba(255,255,255,.09); --line-hi: rgba(255,255,255,.16);
+    --text: #f2f2f5; --dim: rgba(242,242,245,.62); --dim-2: rgba(242,242,245,.52);
+    --chrome: linear-gradient(135deg, #5c5c66 0%, var(--steel-hi) 26%, #fff 44%, #8e8e96 58%, #d7d7de 76%, #5c5c66 100%);
+    --glow: radial-gradient(closest-side, rgba(255,255,255,.13), rgba(255,255,255,.04) 60%, transparent);
+    --ring: rgba(255,255,255,.5); --ring-soft: rgba(255,255,255,.12);
+    /* Color is only the profile marks (the avatar circle). Nowhere else. */
+    --p-1: #4ea3ff; --p-2: #35d6a4; --p-3: #ff9f43; --p-4: #ff6b8a; --p-5: #b58cff; --p-6: #e4d04b;
+    /* The only service shade is only on "Delete" (design.md, "Accent": red as an accent was rejected). */
+    --danger: #d8565f;
+    --r-lg: 18px; --pill: 999px;
+    --t-tap: 120ms; --t: 200ms; --t-panel: 320ms; --ease: cubic-bezier(.22,1,.36,1);
+    --font-h: 'Unbounded', system-ui, 'Segoe UI', sans-serif; --font: 'Onest', system-ui, 'Segoe UI', sans-serif;
+  }
+  @media (prefers-reduced-motion: reduce) { :root { --t-tap: 0ms; --t: 0ms; --t-panel: 0ms; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: var(--fs-14) var(--font); overflow: hidden; user-select: none; }
+  button { font: inherit; color: inherit; }
+  /* The field glows only on the first screen; when a panel is open over the content we dim it. */
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; transition: opacity var(--t-panel) var(--ease); }
+  /* The motif must not climb onto the content: under the mark, search and cards a radial darkening (a mask by the canvas alpha). The text is readable. */
+  #c[data-motif=rain] { -webkit-mask-image: radial-gradient(ellipse 40% 62% at 50% 62%, rgba(0,0,0,.1) 0%, rgba(0,0,0,.22) 60%, rgba(0,0,0,.85) 92%, #000 100%); mask-image: radial-gradient(ellipse 40% 62% at 50% 62%, rgba(0,0,0,.1) 0%, rgba(0,0,0,.22) 60%, rgba(0,0,0,.85) 92%, #000 100%); }
+  #c[data-motif=neon] { -webkit-mask-image: radial-gradient(ellipse 34% 40% at 50% 50%, rgba(0,0,0,.78) 0%, rgba(0,0,0,.84) 60%, rgba(0,0,0,.96) 95%, #000 100%); mask-image: radial-gradient(ellipse 34% 40% at 50% 50%, rgba(0,0,0,.78) 0%, rgba(0,0,0,.84) 60%, rgba(0,0,0,.96) 95%, #000 100%); }
+  #c[data-motif=liquid] { -webkit-mask-image: radial-gradient(ellipse 34% 40% at 50% 50%, rgba(0,0,0,.5) 0%, rgba(0,0,0,.62) 60%, rgba(0,0,0,.92) 95%, #000 100%); mask-image: radial-gradient(ellipse 34% 40% at 50% 50%, rgba(0,0,0,.5) 0%, rgba(0,0,0,.62) 60%, rgba(0,0,0,.92) 95%, #000 100%); }
+  #c[data-motif=ship] { -webkit-mask-image: radial-gradient(ellipse 36% 40% at 50% 50%, rgba(0,0,0,.32) 0%, rgba(0,0,0,.5) 60%, rgba(0,0,0,.9) 95%, #000 100%); mask-image: radial-gradient(ellipse 36% 40% at 50% 50%, rgba(0,0,0,.32) 0%, rgba(0,0,0,.5) 60%, rgba(0,0,0,.9) 95%, #000 100%); }
+  #c[data-motif=galaxy] { -webkit-mask-image: radial-gradient(ellipse 25% 36% at 50% 54%, rgba(0,0,0,.52) 0%, rgba(0,0,0,.58) 60%, rgba(0,0,0,.9) 88%, #000 100%); mask-image: radial-gradient(ellipse 25% 36% at 50% 54%, rgba(0,0,0,.52) 0%, rgba(0,0,0,.58) 60%, rgba(0,0,0,.9) 88%, #000 100%); }
+    /* The background from a theme file (background.js): under the motif and content. Darkening and blur are on the layer itself, not on the page. */
+  #background { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+  #background[hidden] { display: none; }
+  .background-layer { position: absolute; inset: 0; }
+  .background-layer img, .background-layer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .background-zat { position: absolute; inset: 0; }
+  .background-tooltip { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: var(--pill); border: var(--bw, 1px) solid var(--line-hi); background: var(--glass-hi); backdrop-filter: blur(14px); color: var(--text); font-size: var(--fs-13); }
+  .background-tooltip button { border: 0; border-radius: var(--pill); padding: 6px 12px; background: var(--glass-hi); color: var(--text); cursor: pointer; }
+  .background-tooltip button:hover { background: var(--line-hi); }
+    .glow { position: fixed; left: 50%; top: 24%; width: 760px; height: 400px; transform: translate(-50%, -50%); background: var(--glow); filter: blur(30px); pointer-events: none; }
+  /* The content CONTAINER scrolls, not body: the motif canvas and glow are position:fixed and do not move with the cards.
+     The bar is our own scrollbar (scrollbar.js), it takes no width, so the column does not shift. */
+  #sk { position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; }
+  main { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; padding: 9vh 0 56px; }
+  #logo { width: 112px; height: 112px; }
+  h1 { margin: 6px 0 34px; font: 700 clamp(40px, 6vw, 64px)/1 var(--font-h); letter-spacing: var(--ls-h, -.03em);
+    background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Block appearance: opacity 0->1 + translateY 12px->0 by IntersectionObserver. fill-mode backwards,
+     not both: otherwise transform:none after the animation would forever override the cards' hover lift. */
+  .reveal:not(.in) { opacity: 0; }
+  .reveal.in { animation: reveal var(--t-panel) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-tap) / 2); }
+  @keyframes reveal { from { opacity: 0; transform: translateY(12px); } }
+
+  form#f { width: min(640px, 86vw); }
+  input { width: 100%; height: 54px; padding: 0 26px; border-radius: var(--pill); border: var(--bw, 1px) solid var(--line); background: var(--pv-search-bg, var(--glass)); backdrop-filter: var(--pv-search-blur, blur(14px));
+    color: var(--text); font: inherit; font-size: var(--fs-16); outline: none; user-select: text;
+    transition: border-color var(--t) var(--ease), background var(--t) var(--ease), box-shadow var(--t) var(--ease); }
+  input::placeholder { color: var(--dim-2); }
+  input:focus { border-color: var(--ring); background: var(--glass-hi); box-shadow: 0 0 0 4px var(--ring-soft), 0 0 40px color-mix(in srgb, var(--text) 8%, transparent); }
+  /* Lens (lens.js): a real refraction at the edge. No support or "slow" mode on: the ordinary glass above. */
+  /* The surface's own blur (--pv-blur from the theme) is stronger than the lens: the user explicitly chose what to blur the backdrop with */
+  .card { --pv-blur: var(--pv-card-blur); } input { --pv-blur: var(--pv-search-blur); }
+  .lens-ok:not(.slow) .lens { backdrop-filter: var(--pv-blur, var(--lensf, blur(14px))); }
+
+  .label { text-align: center; align-self: stretch; margin: 52px 0 18px; color: var(--dim); font-size: var(--fs-12); letter-spacing: .14em; text-transform: uppercase; }
+  /* the layout is computed by app.js (virtualization): the container is a fixed-width block, the cards in it are absolute */
+  .profiles { position: relative; width: min(900px, 90vw); }
+  /* Profile card: glass, the chrome edge shows on hover (by a mask along the edge, clean under the text) */
+  .card { position: relative; width: 168px; padding: 22px 16px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    border-radius: var(--r-lg); background: var(--pv-card-bg, var(--glass)); backdrop-filter: var(--pv-card-blur, none); border: var(--bw, 1px) solid var(--line); color: var(--text); cursor: pointer;
+    transition: transform var(--t) var(--ease), border-color var(--t) var(--ease), box-shadow var(--t) var(--ease), background var(--t) var(--ease); }
+  .card::before { content: ''; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; background: var(--chrome); opacity: 0; pointer-events: none; transition: opacity var(--t) var(--ease);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+  /* GLASS (design.md, like voidcode): a thin layer with feDisplacementMap over the card: the edge "floats", like
+     real glass. The layer is DECORATIVE and under the text (z-index: 0 against 1 for the content): letters must not be distorted,
+     they would become unreadable. Turbulence with its own seed and no animation: the filter is rasterized once, otherwise on an i3
+     it would be computed every frame. For whom transparency is a problem (a system setting) the layer is not drawn at all. */
+  .card > .glass { position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none;
+    /* Glint and edge: the gradient gives light, the inner frame is the glass edge; the filter warps both.
+       Checked by screenshot: at 5-7% layer transparency on a black card nothing is visible at all, hence 16% and 10%. */
+    background: linear-gradient(142deg, color-mix(in srgb, var(--text) 16%, transparent) 0 18%, transparent 46%,
+      color-mix(in srgb, var(--text) 10%, transparent) 86%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+    /* We clip AFTER the filter (clip-path is applied after filter): otherwise the warping spills past the rounded edge
+       of the card and looks like dirt, not glass. Checked by screenshot. */
+    /* 0.9 was too much: on profile cards the glass drowned the content and the row looked soapy (complaint 2026-11-26).
+       0.5 leaves the glint and edge, but the card reads as a card again, not as a blob. */
+    filter: url(#glass); clip-path: inset(0 round var(--r-lg)); opacity: .5; mix-blend-mode: screen; }
+  .card > :not(.glass) { position: relative; z-index: 1; }
+  /* The gear must be in the corner, not in the flow: the rule above (more specific than .gear) made it relative, and it stood
+     as a row above the avatar, pushing down all the content of the active card: in the 2026-12-04 screenshot the cards stood "in a staircase". */
+  /* Search suggestions under the field: glass, like the cards; only on the start page (settings -> Search, off by default) */
+  #f { position: relative; }
+  .tip { position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 20; margin: 0; padding: 6px; list-style: none; border-radius: var(--r-lg); background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(18px); border: var(--bw, 1px) solid var(--line-hi); box-shadow: 0 14px 40px rgba(0,0,0,.4); animation: tip-vh var(--t-tap) var(--ease-out); }
+  .tip[hidden] { display: none; }
+  @keyframes tip-vh { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .tip li { padding: 10px 14px; border-radius: var(--r-sm); cursor: pointer; color: var(--text); font-size: var(--fs-14, 14px); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tip li:hover, .tip li.on { background: var(--glass-hi); }
+  .card > .gear { position: absolute; z-index: 2; }
+  .card { justify-content: center; }
+  @media (prefers-reduced-transparency: reduce) { .card > .glass { display: none; } }
+  .card:hover { transform: translateY(-4px); background: var(--pv-card-bg, var(--glass-hi)); box-shadow: 0 10px 36px color-mix(in srgb, var(--text) 7%, transparent); }
+  .card:hover::before { opacity: .8; }
+  .card:active { transform: scale(.97); transition-duration: var(--t-tap); }
+  /* The active card gets an edge and glow in THE PROFILE'S OWN COLOR (--mark is set by app.js). The shared theme accent made
+     all cards the same, and "where am I now" had to be read by eye from the caption. */
+  .card.on { border-color: color-mix(in srgb, var(--mark, var(--ring)) 65%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mark, var(--ring)) 28%, transparent), 0 14px 34px -14px color-mix(in srgb, var(--mark, var(--ring)) 60%, transparent); }
+  /* The mode caption is small letter-spaced, like a label, not like a second name: the profile name must stay the only large one */
+  .card .md { font-size: var(--fs-10); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  /* On the "New profile" card the second line is not a mode label but an ordinary caption: letter spacing and caps only cut it */
+  .card.add .md { font-size: var(--fs-12); letter-spacing: normal; text-transform: none; color: var(--dim-2); }
+  .card .state { display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--dim-2); font-size: var(--fs-11); }
+  .card .state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .state i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 7px -1px var(--ok); }
+  .card .state i.net { background: var(--warn); box-shadow: 0 0 7px -1px var(--warn); }
+  /* The profile mark (design/proba-color.html): fill by type in <i>, the edge and glow ALWAYS in color (--edge), with a picture too. No letter. */
+  .avatar { position: relative; display: block; flex: none; width: var(--s, 60px); height: var(--s, 60px); box-sizing: border-box; border-radius: 50%; overflow: hidden; background: var(--glass); border: 1.5px solid var(--edge, var(--steel-hi)); box-shadow: 0 0 14px -3px var(--edge, var(--steel-hi)); }
+  .avatar i { position: absolute; inset: 0; display: block; background: var(--fill, transparent); }
+  .avatar img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+  .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); font-weight: 600; }
+  .md { color: var(--dim-2); font-size: var(--fs-12); }
+  .px { color: var(--dim-2); font-size: var(--fs-11); }
+  .card.leave { animation: card-leave var(--t-tap) var(--ease-out) forwards; pointer-events: none; }
+  @keyframes card-leave { to { opacity: 0; transform: scale(.96); } }
+  .card { box-sizing: border-box; } .card .md, .card .px { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card.add .avatar { display: grid; place-items: center; background: var(--glass); box-shadow: none; color: var(--text); border: 1px dashed var(--line-hi); font: 400 28px var(--font); }
+  /* The start page look (settings.json -> look.start): block order via order, card size via a class on <main> */
+  /* Free arrangement (arrangement.js): a block with an anchor leaves the flow and is positioned from the window edges/center */
+  .free { position: absolute; margin: 0; }
+  #cards.free { width: max-content; max-width: 90vw; }
+  main.pr-on .free[data-outside] { outline: 1px dashed var(--danger); }
+  main.pr-on > * { pointer-events: none; }
+  main.pr-on > :is(#logo, h1, form, #cards, .own) { pointer-events: auto; cursor: grab; outline: 1px dashed var(--line-hi); outline-offset: 4px; user-select: none; }
+  main.pr-on > * * { pointer-events: none !important; }
+  main.pr-on > .pr-selected { outline: 1px solid var(--ring); }
+  main.pr-on .reveal:not(.in) { opacity: 1; }
+  #pr-panel { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 14px; border-radius: var(--r-lg); border: var(--bw, 1px) solid var(--line-hi); background: var(--sunken); box-shadow: var(--shadow-pop); }
+  #pr-panel[hidden], .pr-handle[hidden], .pr-line[hidden], #pr-menu[hidden] { display: none; }
+  #pr-panel > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .pr-tooltip, .pr-pod { color: var(--dim); font-size: var(--fs-12); }
+  .pr-kn { height: 30px; padding: 0 14px; border-radius: var(--pill); border: var(--bw, 1px) solid var(--line); background: var(--glass); color: var(--text); font-size: var(--fs-12); cursor: pointer; white-space: nowrap; }
+  .pr-kn:hover { background: var(--glass-hi); } .pr-kn.main { background: var(--glass-hi); border-color: var(--line-hi); }
+  .pr-handle { position: fixed; z-index: 40; width: 14px; height: 14px; border-radius: var(--r-xs); background: var(--text); border: 2px solid var(--bg); cursor: nwse-resize; }
+  .pr-line { position: fixed; z-index: 45; pointer-events: none; background: var(--p-1); } .pr-x { top: 0; bottom: 0; width: 1px; } .pr-y { left: 0; right: 0; height: 1px; }
+  #pr-menu { position: fixed; z-index: 60; width: 180px; padding: 6px; display: flex; flex-direction: column; gap: 2px; border-radius: var(--r); border: var(--bw, 1px) solid var(--line-hi); background: var(--sunken); box-shadow: var(--shadow-pop); }
+  #pr-menu .pr-kn { border: 0; border-radius: var(--r-sm); text-align: left; background: transparent; }
+  /* Own start page blocks: text and picture (app.js -> applyLook). Size and alignment via classes, not a style from data */
+  .own { width: min(640px, 86vw); margin: 14px 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; text-shadow: var(--shadow-text); }
+  .own-s { font-size: var(--fs-14); color: var(--dim); } .own-m { font-size: var(--fs-20); line-height: 1.35; } .own-l { font: 700 clamp(26px, 4vw, 40px)/1.15 var(--font-h); letter-spacing: var(--ls-h, -.02em); }
+  .own-left { text-align: left; } .own-center { text-align: center; } .own-right { text-align: right; }
+  .own img { max-width: 100%; display: inline-block; border-radius: var(--r-lg); }
+  .own-s img { max-height: 90px; } .own-m img { max-height: 180px; } .own-l img { max-height: 320px; }
+  main.rz-s .card { width: 140px; padding: 16px 12px 14px; }
+  main.rz-l .card { width: 204px; padding: 28px 20px 24px; }
+  .gear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: var(--dim); cursor: pointer;
+    opacity: 0; transition: opacity var(--t) var(--ease), background var(--t) var(--ease), color var(--t) var(--ease); }
+  .card:hover .gear, .gear:focus-visible { opacity: 1; }
+  .gear:hover { background: var(--glass-hi); color: var(--text); }
+  .setbtn { position: fixed; top: 16px; right: 16px; z-index: 3; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: var(--bw, 1px) solid var(--line); background: var(--glass); color: var(--dim); cursor: pointer;
+    transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+  .setbtn:hover { background: var(--glass-hi); color: var(--text); }
+  .setbtn:active { transform: scale(.92); }
+
+</style>
+</head>
+<body>
+<!-- The glass filter (feTurbulence + feDisplacementMap). It lies in the markup, not in CSS: filter: url(#...) refers to an SVG
+     in the document. Without animation and with a fixed seed: the browser rasterizes it once. -->
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+  <filter id="glass" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.013 0.021" numOctaves="2" seed="7" result="shum" />
+    <feGaussianBlur in="shum" stdDeviation="1.2" result="mjagko" />
+    <feDisplacementMap in="SourceGraphic" in2="mjagko" scale="9" xChannelSelector="R" yChannelSelector="G" />
+  </filter>
+</svg>
+<div id="background" hidden></div>
+<canvas id="c"></canvas>
+<div class="glow"></div>
+<button class="setbtn" id="setbtn" aria-label="Settings" title="Settings" data-t-aria="start.settings" data-t-title="start.settings">
+  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
+</button>
+<div id="sk" class="js-strip">
+<main>
+  <canvas id="logo" class="reveal" width="224" height="224"></canvas>
+  <h1 class="reveal" style="--i:1">Silas</h1>
+  <form id="f" class="reveal" style="--i:2"><input id="q" data-lens placeholder="Search or enter address" data-t-ph="start.searchPh" autocomplete="off" spellcheck="false"><ul id="tip" class="tip" role="listbox" hidden></ul></form>
+  <div id="cards" style="display:flex;flex-direction:column;align-items:center">
+    <p class="label reveal" style="--i:3" data-t="start.pickProfile">Pick a profile</p>
+    <div class="profiles" id="p"></div>
+  </div>
+</main>
+</div>
+
+<script src="i18n.js"></script>
+<script src="scrollbar.js"></script>
+<script src="tooltip.js"></script>
+<script src="mark.js"></script>
+<script src="color.js"></script>
+<script src="ui.js"></script>
+<script src="live-background.js"></script>
+<script src="background.js"></script>
+<script src="motif.js"></script>
+<script src="motif-signs.js"></script>
+<script src="motif-galaxy.js"></script>
+<script src="motif-rain.js"></script>
+<script src="motif-ship.js"></script>
+<script src="motif-neon.js"></script>
+<script src="motif-liquid.js"></script>
+<script src="cursor.js"></script>
+<script src="motif-net.js"></script>
+<script src="lens.js"></script>
+<script src="arrangement.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

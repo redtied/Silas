@@ -1,0 +1,28 @@
+{
+  "name": "Ash",
+  "author": "Silas",
+  "version": "1.0",
+  "tokens": {
+    "background": "#0a0a0a",
+    "panel": "#101010",
+    "panelBottom": "#141414",
+    "text": "#ededed",
+    "steel": "#8a8a8a",
+    "steelHi": "#c4c4c4",
+    "chromeDark": "#4a4a4a",
+    "chromeMedium": "#cfcfcf",
+    "chromeLight": "#ffffff",
+    "glow": "#ff6a2b",
+    "edge": "#ff6a2b",
+    "danger": "#e0514f",
+    "p1": "#6aa9ff",
+    "p2": "#45d6a0",
+    "p3": "#ffab4d",
+    "p4": "#ff7d95",
+    "p5": "#bb96ff",
+    "p6": "#e8d75a"
+  },
+  "params": { "radius": 0.08, "edge": "thin", "glassAlpha": 0.03, "sizeText": "m" },
+  "motif": "rain",
+  "settingsMotif": { "density": 0.3, "speed": 0.45, "brightness": 0.55 }
+}

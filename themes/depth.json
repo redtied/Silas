@@ -1,0 +1,28 @@
+{
+  "name": "Depth",
+  "author": "Silas",
+  "version": "1.0",
+  "tokens": {
+    "background": "#00070d",
+    "panel": "#020d16",
+    "panelBottom": "#04121d",
+    "text": "#dff0ff",
+    "steel": "#6f93a8",
+    "steelHi": "#a9d4ef",
+    "chromeDark": "#1c4a63",
+    "chromeMedium": "#8fd3f4",
+    "chromeLight": "#e6f7ff",
+    "glow": "#29c7ff",
+    "edge": "#29c7ff",
+    "danger": "#ff5f6d",
+    "p1": "#4ea3ff",
+    "p2": "#35d6a4",
+    "p3": "#ff9f43",
+    "p4": "#ff6b8a",
+    "p5": "#b58cff",
+    "p6": "#e4d04b"
+  },
+  "params": { "radius": 0.22, "edge": "thin", "glassAlpha": 0.06 },
+  "motif": "galaxy",
+  "settingsMotif": { "dots": 900, "arms": 2, "speed": 0.012, "parallax": 0.6, "glow": 1, "links": false, "core": "#29c7ff" }
+}

@@ -1,0 +1,23 @@
+/* The agent panel: the key (once) -> the task -> a live step log. Colors and fonts only by theme tokens. */
+.a-body { margin: 0; height: 100vh; overflow: hidden; background: var(--panel, var(--bg-raised)); color: var(--text); font-family: var(--font); font-size: var(--fs-13); border-left: var(--bw, 1px) solid var(--line); }
+#agent { display: flex; flex-direction: column; height: 100%; padding: 14px; gap: 12px; box-sizing: border-box; }
+.a-h { font: 600 var(--fs-14, 14px) var(--font-h, var(--font)); margin: 0; }
+.a-p { color: var(--dim); line-height: 1.5; margin: 0; }
+.a-field, .a-task { width: 100%; box-sizing: border-box; border-radius: var(--r-md, 12px); border: var(--bw, 1px) solid var(--line-hi); background: var(--glass); color: var(--text); font: inherit; padding: 10px 12px; outline: none; user-select: text; }
+.a-task { resize: none; min-height: 74px; }
+.a-field:focus, .a-task:focus { border-color: var(--ring, var(--line-hi)); }
+.a-row { display: flex; gap: 8px; align-items: center; }
+.a-button { border: 0; border-radius: var(--pill, 999px); padding: 9px 18px; font: 500 var(--fs-13) var(--font); cursor: pointer; background: var(--chrome); color: var(--on-chrome, #000); transition: transform var(--t-tap) var(--ease); }
+.a-button:active { transform: scale(.97); }
+.a-button.second { background: var(--glass-hi); color: var(--text); }
+.a-button:disabled { opacity: .5; pointer-events: none; }
+.a-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.a-zap { padding: 8px 10px; border-radius: var(--r-sm, 10px); border: var(--bw, 1px) solid var(--line); background: var(--glass); line-height: 1.45; word-break: break-word; user-select: text; animation: a-vh var(--t-tap) var(--ease); }
+.a-zap.think { color: var(--dim); }
+.a-zap.action { border-color: var(--line-hi); }
+.a-zap.done { border-color: var(--ok); }
+.a-zap.error { border-color: var(--danger); color: var(--danger); }
+.a-zap.info { color: var(--dim-2); }
+.a-card { padding: 12px; border-radius: var(--r-md, 12px); border: var(--bw, 1px) solid var(--warn); background: var(--glass-hi); display: grid; gap: 10px; }
+@keyframes a-vh { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.a-hint { color: var(--dim-2); font-size: var(--fs-11); }

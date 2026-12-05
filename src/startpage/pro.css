@@ -1,0 +1,49 @@
+/* The "Pro" section (sections-pro.js). Colors, font size, radii and timings only from tokens (renderer/tokens.css -> theme).
+   Motion per design/animacii.md: only transform and opacity, entry on --t with --ease. */
+
+.pro-note { color: var(--dim-2); font-size: var(--fs-11); line-height: 1.5; margin: 6px 0 0; max-width: 560px; }
+.pro-important { color: var(--text); font-size: var(--fs-12); line-height: 1.5; margin: 10px 0 0; max-width: 560px; padding-left: 10px; border-left: 2px solid var(--line-hi); }
+.pro-mark { color: var(--dim-2); font-size: var(--fs-11); margin: 10px 0 6px; }
+.pro-total { min-height: 16px; font-size: var(--fs-12); color: var(--dim); margin-top: 4px; max-width: 560px; line-height: 1.45; }
+.pro-total:not(:empty) { animation: pro-signIn var(--t) var(--ease) backwards; }
+.pro-total.trouble { color: var(--text); padding-left: 10px; border-left: 2px solid var(--danger); }
+@keyframes pro-signIn { from { opacity: 0; transform: translateY(4px); } }
+
+.field.pro-kluch { width: 300px; font-variant-numeric: tabular-nums; }
+.pro-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+
+/* The term and coin choice plates: the same pill buttons, the chosen one with a ring edge */
+.pro-plates { display: flex; gap: 8px; flex-wrap: wrap; }
+.button.pro-plate { color: var(--dim); }
+.button.pro-plate[aria-pressed=true] { color: var(--text); background: var(--glass-hi); border-color: var(--ring); }
+/* The price per month inside the term plate: the same row but quieter: it is a hint to the number, not a second number.
+   We draw the separator as a dot and not as one more character in the text: so it does not get into aria-label and page search. */
+.button.pro-plate .pro-per { font-style: normal; color: var(--dim-2); font-size: var(--fs-11); }
+.button.pro-plate .pro-per::before { content: ''; display: inline-block; width: 3px; height: 3px; margin-right: 7px; border-radius: 50%; background: currentColor; vertical-align: middle; opacity: .7; }
+.button.pro-plate[aria-pressed=true] .pro-per { color: var(--dim); }
+
+/* The order: QR on the left, everything else on the right; in a narrow window the QR goes below */
+.pro-zayavka { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; margin-top: 10px; }
+.pro-info { flex: 1; min-width: 300px; }
+.pro-header { display: flex; align-items: baseline; gap: 12px; font-size: var(--fs-13); margin-bottom: 4px; }
+.pro-header b { font-weight: 600; }
+/* The QR is light on a dark window deliberately: wallet scanners read dark on light, not all take an inversion */
+.pro-qr { width: 164px; height: 164px; padding: 12px; box-sizing: border-box; border-radius: var(--r); background: var(--text); color: var(--bg); flex: none; }
+.pro-qr svg { width: 100%; height: 100%; display: block; }
+
+.pro-field { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: var(--bw, 1px) solid var(--line); }
+.pro-field .pro-left { flex: 1; min-width: 0; }
+.pro-field .pro-mark { margin: 0 0 3px; }
+.pro-address { font-size: var(--fs-12); font-variant-numeric: tabular-nums; word-break: break-all; user-select: text; line-height: 1.4; }
+.pro-summa { display: flex; align-items: baseline; gap: 8px; user-select: text; }
+.pro-summa b { font-family: var(--font-h); font-size: var(--fs-20); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.pro-summa span { color: var(--dim); font-size: var(--fs-12); }
+
+.pro-state { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: var(--fs-13); animation: pro-signIn var(--t) var(--ease) backwards; }
+.pro-state b { font-weight: 600; }
+.pro-dot { width: 8px; height: 8px; border-radius: var(--pill); background: var(--steel); flex: none; }
+.pro-state.zhdet .pro-dot { background: var(--steel-hi); animation: pro-puls calc(var(--t) * 8) ease-in-out infinite alternate; }
+.pro-state.oplachena .pro-dot, .pro-state.vydana .pro-dot { background: var(--ok); }
+.pro-state.prosrochena .pro-dot { background: var(--warn); }
+@keyframes pro-puls { from { opacity: .3; transform: scale(.8); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pro-state.zhdet .pro-dot, .pro-state, .pro-total:not(:empty) { animation: none; } }

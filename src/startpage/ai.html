@@ -1,0 +1,25 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="ai2.tabTitle">Silas · AI</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="panel.css">
+<!-- The AI panel header (main/ai-panel.ts). The site itself (claude.ai, chatgpt.com) lives in a NEIGHBOR view: it cannot be put in an iframe:
+     both sites forbid it with headers, and the frame's fingerprint would be ours, not the profile's. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:">
+</head>
+<body class="p-body">
+<div class="p-header" id="header"></div>
+<!-- The second row (the answer to an action and links from chat) is a PERMANENT container: before, ai.js added it to body on
+     every redraw, and rows piled up one under another -->
+<div id="bottom"></div>
+<script src="i18n.js"></script>
+<script src="tooltip.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="ai.js"></script>
+</body>
+</html>

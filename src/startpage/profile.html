@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title data-t="plate.tabTitle">Profile</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="profile.css">
+<!-- The profile panel: a compact overlay in the center (main/settings-window.ts). App settings are a separate big window (settings.html). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src file:; font-src file:; img-src data: file: blob:">
+</head>
+<body>
+<div class="page" id="page"><div class="window panel" id="window">
+  <div class="p-header">
+    <span class="p-avatar" id="p-avatar"></span>
+    <div class="p-name">
+      <div class="p-caption" id="p-caption"></div>
+      <div class="p-name" id="p-name"></div>
+    </div>
+    <div class="p-actions"><span class="status" id="p-status"></span><span class="p-buttons" id="right"></span></div>
+  </div>
+  <div class="p-tabs" id="p-tabs" role="tablist"></div>
+  <div class="scroll js-strip" id="scroll"></div>
+
+  <!-- An unsaved draft -->
+  <div class="plate-veil" id="plate" hidden><div class="plate" role="alertdialog" aria-labelledby="pl-heading">
+    <h3 id="pl-heading" data-t="plate.unsavedTitle">You have unsaved changes</h3>
+    <p data-t="plate.unsavedBody">If you close the panel, your edits will be lost.</p>
+    <div class="footer"><button type="button" class="btn" id="pl-back" data-t="plate.back">Back</button><button type="button" class="btn" id="pl-cancel" data-t="plate.discard">Discard and close</button><button type="button" class="btn main" id="pl-save" data-t="plate.save">Save</button></div>
+  </div></div>
+  <!-- Profile deletion: confirmation by a plate inside the panel, not a modal -->
+  <div class="plate-veil" id="deleted" hidden><div class="plate" role="alertdialog" aria-labelledby="ud-heading">
+    <h3 id="ud-heading" data-t="plate.delTitle">Delete this profile?</h3>
+    <p id="ud-text" data-t="plate.delBody">The profile’s cookies, passwords and settings will be deleted for good.</p>
+    <div class="footer"><button type="button" class="btn" id="ud-back" data-t="plate.back">Back</button><button type="button" class="btn danger" id="ud-da" data-t="plate.delete">Delete</button></div>
+  </div></div>
+</div></div>
+
+<!-- The profile mark dialog: seven presets, a custom color, a picture (design/proba-color.html) -->
+<div class="mveil" id="mveil"><div class="mdlg js-strip">
+  <h2 data-t="mark.title">Tag and avatar</h2>
+    <h3 data-t="mark.h3">Profile tag</h3>
+    <div class="presets" id="dots"></div>
+    <div class="face">
+      <span class="avatar" id="face-prev"></span>
+      <button type="button" class="own" id="f-open" aria-expanded="false"><span class="avatar" id="av-button"></span><span data-t="mark.ownColor">Custom color</span><span class="code" id="face-code">#4ea3ff</span></button>
+      <button type="button" class="cbtn" id="f-img" data-t="mark.image">Image</button>
+      <button type="button" class="cbtn" id="f-img-del" data-t="mark.remove" hidden>Remove</button>
+    </div>
+    <div class="dialog" id="dialog" hidden>
+      <div class="top">
+        <span class="avatar" id="av-large"></span>
+        <span class="column">
+          <label class="hexField" id="hexField"><span>#</span><input id="hex" maxlength="7" spellcheck="false" placeholder="4ea3ff" autocomplete="off"></label>
+          <div class="caption" id="caption" data-t="mark.hexHint">You can paste it with or without the #, three or six digits</div>
+        </span>
+      </div>
+      <div class="types" id="types"></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.hue">Hue</span><b id="v-h">208°</b></div>
+        <!-- The hue spectrum uses fixed hex deliberately (confirmed 2026-11-15): this is a color choice scale, not styling, do not "polish" it to theme tokens. -->
+        <div class="sld" id="h" data-min="0" data-max="360" data-value="208" style="--pol:linear-gradient(90deg,#f44,#fd4,#4f6,#4ff,#46f,#f4f,#f44)"></div></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.sat">Saturation</span><b id="v-s">100%</b></div><div class="sld" id="s" data-min="0" data-max="100" data-value="100"></div></div>
+      <div class="sliderRow"><div class="sliderHead"><span data-t="mark.light">Lightness</span><b id="v-l">65%</b></div><div class="sld" id="l" data-min="0" data-max="100" data-value="65"></div></div>
+      <div class="sliderRow" id="block-alpha" hidden><div class="sliderHead"><span data-t="mark.alpha">Opacity</span><b id="v-a">60%</b></div>
+        <div class="alpha-wrapper"><div class="sld" id="a" data-min="5" data-max="100" data-value="60"></div></div></div>
+      <div class="footer">
+        <span class="tri"></span>
+        <button type="button" class="btn" id="f-dialog-done" data-t="mark.done">Done</button>
+      </div>
+    </div>
+
+  <div class="err" id="err-mark"></div>
+  <div class="footer"><button type="button" class="btn" id="mark-cancel" data-t="mark.cancel">Cancel</button><button type="button" class="btn main" id="mark-done" data-t="mark.apply">Apply</button></div>
+</div></div>
+
+
+
+<script src="i18n.js"></script>
+<script src="kuki.js"></script>
+<script src="scrollbar.js"></script>
+<script src="tooltip.js"></script>
+<script src="mark.js"></script>
+<script src="color.js"></script>
+<script src="ui.js"></script>
+<script src="kit.js"></script>
+<script src="slider.js"></script>
+<script src="label.js"></script>
+<script src="sections-profile.js"></script>
+<script src="overlay.js"></script>
+<!-- profile.js goes LAST: it calls overlay() at once and reads the sections from neighboring files -->
+<script src="profile.js"></script>
+</body>
+</html>

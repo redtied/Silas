@@ -1,0 +1,82 @@
+/* The chat in the side panel. The panel width is 360-580, so the contact list and the conversation are TWO screens, not two
+   columns: at 360 px columns give two unreadable stripes instead of one readable. The transition between screens is
+   a 12 px shift and transparency (design/animacii.md: only transform and opacity). */
+.c-body { margin: 0; height: 100vh; overflow: hidden; background: var(--panel, var(--bg-raised)); color: var(--text);
+  font-family: var(--font); font-size: var(--fs-13); border-left: var(--bw, 1px) solid var(--line);
+  display: flex; flex-direction: column; }
+/* The page root must also be a full-height column: without this the screen did not stretch, and the input field hung
+   in the middle of the panel and not at the bottom edge (seen in the conversation screenshot). */
+#chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.c-screen { display: flex; flex-direction: column; min-height: 0; flex: 1; animation: c-signIn var(--t-in) var(--ease) both; }
+@keyframes c-signIn { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+.c-back { animation-name: c-signIn-back; }
+@keyframes c-signIn-back { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+/* --- the top row of the screen: back, name, actions --- */
+.c-top { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px; min-width: 0; }
+.c-top .c-name { font: 600 var(--fs-14) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1;
+  background: none; border: 0; padding: 0; text-align: left; color: inherit; }
+.c-top .c-name:hover { color: var(--steel-hi); }
+.c-field-name { flex: 1; min-width: 0; }
+.c-ik { display: grid; place-items: center; width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: 50%;
+  background: transparent; color: var(--dim); transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-ik:hover { background: var(--glass); color: var(--text); }
+.c-ik:active { transform: scale(0.92); }
+.c-ik.c-danger:hover { color: var(--danger); }
+
+/* --- connection with relays: a dot and a word. Silence about a drop is not allowed: the user would write into the void --- */
+.c-connection { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; color: var(--dim-2); font-size: var(--fs-11); }
+.c-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); flex: none; }
+.c-dot.c-est { background: var(--ok); box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent); }
+
+/* --- contact list --- */
+.c-spisok { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 6px 8px; }
+.c-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: inherit; text-align: left; min-width: 0;
+  transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-row:hover { background: var(--glass); }
+.c-row[aria-selected=true] { background: var(--glass-hi); }
+/* A circle with a letter instead of a picture: a contact has no avatar and there is nowhere to take it: in Nostr anyone assigns it */
+.c-circle { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: var(--glass-hi); border: 1px solid var(--line-hi); font: 600 var(--fs-13) var(--font); color: var(--steel-hi); }
+.c-who { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.c-who b { font: 500 var(--fs-13) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-who span { color: var(--dim-2); font-size: var(--fs-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-who .c-key { font-family: var(--font-m, ui-monospace, monospace); }
+.c-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--pill); background: var(--p-1); color: #04070d;
+  font: 600 var(--fs-11) var(--font); display: grid; place-items: center; }
+
+/* --- conversation --- */
+.c-strip { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
+.c-bubble { max-width: 82%; padding: 7px 10px; border-radius: var(--r); background: var(--glass); border: 1px solid var(--line);
+  word-break: break-word; white-space: pre-wrap; animation: c-empty var(--t-in) var(--ease) both; }
+@keyframes c-empty { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.c-bubble.c-mine { align-self: flex-end; background: color-mix(in srgb, var(--p-1) 18%, transparent); border-color: color-mix(in srgb, var(--p-1) 34%, transparent); }
+.c-time { display: block; margin-top: 3px; color: var(--dim-2); font-size: var(--fs-10); font-variant-numeric: tabular-nums; }
+
+/* --- input --- */
+.c-bottom { display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+.c-input { flex: 1; min-width: 0; min-height: 34px; max-height: 110px; resize: none; padding: 8px 10px; box-sizing: border-box;
+  border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg-sunken); color: var(--text);
+  font: 400 var(--fs-13) var(--font); transition: border-color var(--t) var(--ease); }
+.c-input:focus { border-color: var(--line-hi); outline: none; }
+.c-send { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm);
+  background: var(--glass-hi); color: var(--text); transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-send:hover { background: var(--line-hi); }
+.c-send:active { transform: scale(0.94); }
+
+/* --- empty, hints, errors --- */
+.c-empty-txt { padding: 14px 14px 10px; color: var(--dim-2); font-size: var(--fs-12); line-height: 1.5; }
+.c-status { padding: 0 12px 8px; color: var(--warn); font-size: var(--fs-11); min-height: 0; }
+.c-add { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.c-add input { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: var(--bg-sunken); color: var(--text); font: 400 var(--fs-12) var(--font); }
+.c-add input:focus { border-color: var(--line-hi); outline: none; }
+.c-button { height: 30px; padding: 0 12px; border: 1px solid var(--line-hi); border-radius: var(--r-sm); background: var(--glass);
+  color: var(--text); font: 500 var(--fs-12) var(--font); transition: background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
+.c-button:hover { background: var(--glass-hi); }
+.c-button.c-main { background: var(--chrome); color: #06060a; border-color: transparent; }
+.c-row { display: flex; gap: 6px; align-items: center; }
+/* Own npub: it must be handed to a contact somewhere, so it is visible and copied with one button */
+.c-my { display: flex; align-items: center; gap: 6px; padding: 0 10px 8px; color: var(--dim-2); font-size: var(--fs-11); min-width: 0; }
+.c-my code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-m, ui-monospace, monospace); }

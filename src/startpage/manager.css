@@ -1,0 +1,49 @@
+/* The "All profiles" manager: a big table. Only visible rows are drawn (virtualization), the row height is fixed. */
+.window.manager { width: min(1060px, 100%); height: min(720px, 100%); flex-direction: column; }
+.m-header { display: flex; align-items: center; gap: 12px; padding: 16px 22px 12px; }
+.m-header h2 { margin: 0; font-size: var(--fs-16); font-weight: 600; }
+.m-count { color: var(--dim-2); font-size: var(--fs-12); }
+.m-instr { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.m-instr .field { width: 220px; }
+/* The first column is the row selection checkbox (bulk operations). Narrow and fixed: it must not eat the profile name. */
+.m-head, .m-row { display: grid; grid-template-columns: 22px minmax(150px, 2.2fr) 96px minmax(110px, 1.2fr) 64px 84px 84px 204px; align-items: center; column-gap: 10px; padding: 0 22px; }
+.m-head { height: 34px; border-top: var(--bw, 1px) solid var(--line); border-bottom: var(--bw, 1px) solid var(--line); color: var(--dim-2); font-size: var(--fs-10); letter-spacing: .12em; text-transform: uppercase; }
+.m-scroll { flex: 1; overflow-y: auto; position: relative; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; overscroll-behavior: contain; }
+.m-space { position: relative; }
+.m-row { position: absolute; left: 0; right: 0; height: 54px; border-bottom: var(--bw, 1px) solid var(--line); font-size: var(--fs-13); cursor: default; transition: background var(--t-tap) var(--ease); }
+.m-row:hover { background: var(--glass); }
+.m-row.on { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.m-name { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.m-name .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-name .gr { color: var(--dim-2); font-size: var(--fs-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-row .dim { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-state { display: inline-flex; align-items: center; gap: 6px; }
+.m-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dim-2); }
+.m-state.active::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.m-state.live::before { background: var(--warn); }
+.m-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.m-actions .button { height: 28px; padding: 0 10px; font-size: var(--fs-12); }
+.m-kv { width: 18px; height: 18px; padding: 0; border-radius: var(--r-xs); border: var(--bw, 1px) solid var(--line-hi); background: var(--glass); display: grid; place-items: center; cursor: pointer; color: transparent; }
+.m-kv[aria-checked=true] { background: var(--chrome); border-color: transparent; color: var(--on-chrome); }
+.m-bottom { display: flex; align-items: center; gap: 12px; padding: 10px 22px; border-top: var(--bw, 1px) solid var(--line); min-height: 56px; flex-wrap: wrap; }
+.m-summary { color: var(--dim); font-size: var(--fs-12); }
+.m-buttons { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.m-empty { padding: 40px; text-align: center; color: var(--dim-2); }
+.m-lock { display: inline-flex; align-items: center; gap: 5px; opacity: .55; }
+
+/* A narrow window (800 px and less): the proxy and tabs leave the table so the action buttons do not spill past the edge. Full data is in the profile's "Settings". */
+@media (max-width: 960px) {
+  .m-head, .m-row { grid-template-columns: 22px minmax(120px, 2fr) 90px 84px 84px 204px; }
+  .m-head > :nth-child(4), .m-row > :nth-child(4), .m-head > :nth-child(5), .m-row > :nth-child(5) { display: none; }
+  .m-instr .field { width: 160px; }
+}
+
+/* The selection checkbox: the same logic as .m-kv, but round and without text: it stands in every row and must not make noise */
+.m-check { width: 18px; height: 18px; padding: 0; border-radius: var(--r-xs); border: var(--bw, 1px) solid var(--line-hi);
+  background: var(--glass); display: grid; place-items: center; cursor: pointer; color: var(--on-chrome);
+  transition: background var(--t-tap) var(--ease), border-color var(--t-tap) var(--ease), transform var(--t-tap) var(--ease); }
+.m-check:hover { border-color: var(--text); }
+.m-check:active { transform: scale(.92); }
+.m-check.on { background: var(--chrome); border-color: transparent; }
+.m-selected { color: var(--text); font-size: var(--fs-12); font-weight: 500; }
+.m-status { color: var(--dim); font-size: var(--fs-12); flex-basis: 100%; }
