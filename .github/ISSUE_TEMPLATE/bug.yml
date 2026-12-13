@@ -1,0 +1,49 @@
+name: Bug report / Ошибка
+description: Something in Silas does not work as expected. Что-то работает неправильно.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report vulnerabilities privately](https://github.com/redtied/Silas/security/advisories/new).
+        Заявка публичная. [Об уязвимости сообщите приватно](https://github.com/redtied/Silas/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Silas version or commit / Версия или коммит
+      description: Include the package name if available. По возможности укажите имя установочного файла.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and architecture / ОС и архитектура
+      placeholder: Windows 11 x64, macOS arm64, Ubuntu 24.04 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Шаги воспроизведения
+      description: Include relevant settings and how often it happens. Укажите важные настройки и как часто возникает ошибка.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result / Что ожидалось
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result / Что произошло
+      description: Remove personal data from screenshots and error messages. Скройте личные данные на скриншотах и в тексте ошибок.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / Конфиденциальность
+      options:
+        - label: I removed Silas numbers, cookies, keys and private URLs. Я убрал номера Silas, cookies, ключи и личные ссылки.
+          required: true
