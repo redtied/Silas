@@ -1,0 +1,31 @@
+name: Feature request / Предложение
+description: Suggest a change to Silas. Предложите улучшение браузера.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Omit account numbers, private URLs and credentials.
+        Заявка публичная. Скройте номера аккаунтов, личные ссылки и данные доступа.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / Какую задачу хотите решить?
+      description: Where do you get stuck today? Что сейчас мешает?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour / Как это должно работать
+      description: Give one example from start to finish. Приведите один пример от начала до результата.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround / Как справляетесь сейчас
+  - type: input
+    id: platform
+    attributes:
+      label: Affected platforms / Для каких платформ
+      placeholder: Windows, macOS, Linux
