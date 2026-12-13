@@ -1,3 +1,5 @@
+<a id="en"></a>
+
 # Security policy
 
 [Русский](#ru)
@@ -16,18 +18,32 @@ Even in a private report, omit your Silas number, passwords, cookies, tokens, pr
 
 ## Versions and disclosure
 
-Identify the affected release using [GitHub Releases](https://github.com/redtied/Silas/releases/latest). If safe, indicate whether the latest release is affected. Reports about older releases or unreleased code are welcome. Backports to earlier versions are not guaranteed.
+Identify the affected release using [GitHub Releases](https://github.com/redtied/Silas/releases). If safe, indicate whether the [latest release](https://github.com/redtied/Silas/releases/latest) is affected. Reports about older releases or unreleased code are welcome. Backports to earlier versions are not guaranteed.
 
 Use the private advisory thread for follow-up and to coordinate disclosure. For ordinary bugs and feature requests, use the [public issue forms](https://github.com/redtied/Silas/issues/new/choose).
 
+---
+
 <a id="ru"></a>
 
-## Как сообщить об уязвимости
+# Политика безопасности Silas
 
-**[Отправьте приватный отчёт через GitHub](https://github.com/redtied/Silas/security/advisories/new)**. Войдите в GitHub и заполните форму. Пока идёт проверка, оставьте подробности в закрытом обсуждении. Например, сюда стоит сообщить о доступе сайта к функциям браузера, утечке данных между профилями или выходе трафика за пределы настроенного маршрута.
+[English](#en)
 
-Укажите версию Silas или коммит, ОС, архитектуру и способ установки. Опишите, какие данные или функции затронуты, чего вы ожидали и что произошло. Приведите короткий пример на тестовом профиле с вымышленными данными.
+**[Сообщить об уязвимости приватно](https://github.com/redtied/Silas/security/advisories/new)** можно через GitHub. Войдите в аккаунт, заполните форму и отправьте отчёт разработчикам. Пока идёт проверка, не публикуйте подробности в Issues, Discussions или pull request.
 
-Даже в приватном отчёте скройте номер Silas, пароли, cookies, токены и ключи. Не прикладывайте конфигурации VPN и архивы профилей. Если действующие данные доступа уже раскрыты, по возможности отзовите или замените их.
+Примеры уязвимостей — доступ веб-страницы к привилегированным функциям браузера, утечка данных между профилями или передача трафика профиля в обход настроенного маршрута.
 
-Принимаем сообщения о старых версиях и коде в разработке. Если это безопасно, укажите, воспроизводится ли проблема в [последнем релизе](https://github.com/redtied/Silas/releases/latest). Выпуск исправлений для старых версий не гарантирован. Срок публикации подробностей можно обсудить в приватном отчёте.
+## Что включить в отчёт
+
+- Укажите версию Silas или идентификатор коммита, операционную систему, архитектуру процессора и способ установки.
+- Опишите, какие данные или функции должны были оставаться защищёнными, что произошло и при каких условиях проблема повторяется.
+- Перечислите минимальные шаги для воспроизведения проблемы на тестовом профиле с вымышленными данными. Если скриншот поможет понять проблему, скройте на нём личную информацию.
+
+Даже в приватном отчёте не указывайте номер Silas, пароли, cookies, токены и приватные ключи. Не прикладывайте конфигурации VPN и архивы профилей. Если вы случайно раскрыли действующие данные доступа, по возможности отзовите или замените их.
+
+## Версии и публикация сведений об уязвимости
+
+Найдите затронутую версию в [списке релизов GitHub](https://github.com/redtied/Silas/releases). Если это безопасно, укажите, воспроизводится ли проблема в [последнем выпуске](https://github.com/redtied/Silas/releases/latest). Мы также принимаем отчёты о предыдущих версиях и коде в разработке. Выпуск исправлений для старых версий не гарантирован.
+
+Дополнения к отчёту и сроки публикации подробностей обсуждайте с разработчиками в закрытой переписке по отчёту. Для обычных ошибок и предложений используйте [публичные формы Issues](https://github.com/redtied/Silas/issues/new/choose).
