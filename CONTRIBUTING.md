@@ -1,8 +1,10 @@
+<a id="en"></a>
+
 # Contributing to Silas
 
 [Русский](#ru) · [Issue forms](https://github.com/redtied/Silas/issues/new/choose) · [Security policy](SECURITY.md)
 
-English and Russian are both welcome. Search [existing issues](https://github.com/redtied/Silas/issues) first. If you can reproduce a bug, a short sequence of steps and the Silas version are more useful than a full log. For a feature request, describe the task you want to complete and where you get stuck.
+English and Russian are both welcome. Search [existing issues](https://github.com/redtied/Silas/issues?q=is%3Aissue) first. If you can reproduce a bug, include the Silas version and a short sequence of steps. This is usually enough to begin investigating. For a feature request, describe the task you want to complete and where you get stuck.
 
 **Report possible vulnerabilities [privately](SECURITY.md).** Keep account numbers, profile exports, cookies, keys and private URLs out of issues, commits and screenshots.
 
@@ -34,19 +36,52 @@ npm start
 ## Open a pull request
 
 - Keep the change focused. Explain the problem, how you tested it and which platforms you used.
-- Add a regression test in `tests/*.test.ts` where practical. Update both locale files for new interface text.
-- For profile changes, test with two disposable profiles and check what survives a restart. Preserve existing settings when new fields are absent.
+- Add a regression test in `tests/*.test.ts` where practical. Update both locale files in `src/shared/locales` for new interface text.
+- For profile changes, test with two temporary test profiles that persist across restarts and check what survives a restart. Preserve existing settings when new fields are absent.
 - Run `npm run check` and `npm test`. For changes under `worker/`, also run `npm ci` and `npm run typecheck` inside that directory.
 - Review your diff for local paths, private data, generated files and unrelated lockfile changes. Open the PR against `main`.
 
+---
+
 <a id="ru"></a>
 
-## Как помочь проекту
+# Как помочь проекту Silas
 
-Можно писать по-русски или по-английски. Сначала поищите похожую тему в [Issues](https://github.com/redtied/Silas/issues). Для ошибки укажите версию Silas и шаги воспроизведения. Для предложения опишите задачу и где именно возникла трудность. О возможной уязвимости сообщите [приватно](SECURITY.md#ru).
+[English](#en) · [Сообщить об ошибке или предложить функцию](https://github.com/redtied/Silas/issues/new/choose) · [Безопасность](SECURITY.md#ru)
 
-Создайте форк, клонируйте его и выполните команды из раздела [Run locally](#run-locally) с Node.js 24. Команда `npm start` запускает браузер. Если изменения могут затронуть профили, используйте отдельного пользователя ОС или виртуальную машину. Для проверки VPN загрузите вспомогательную программу командой `npm run vendor`.
+Можно писать на русском или английском языке. Сначала поищите похожую тему в [открытых и закрытых заявках](https://github.com/redtied/Silas/issues?q=is%3Aissue). Если вы нашли ошибку, укажите версию Silas и шаги, которые приводят к сбою. Обычно этого достаточно для начала проверки. Если хотите предложить функцию, расскажите, какую задачу вы решаете и что сейчас мешает.
 
-В одном PR решайте одну задачу. Опишите изменения, проверки и платформу. По возможности добавьте тест. Для новых строк интерфейса обновите оба перевода в `src/shared/locales`. Изменения профилей проверьте на двух тестовых профилях и после перезапуска.
+**О возможных уязвимостях сообщайте [приватно](SECURITY.md#ru).** Не публикуйте номера Silas, экспортированные профили, cookies, ключи и личные ссылки в заявках, коммитах или на скриншотах.
 
-Перед отправкой в `main` выполните `npm run check` и `npm test`. При изменениях в `worker/` дополнительно выполните там `npm ci` и `npm run typecheck`. Проверьте, что в коммитах и на скриншотах нет номера Silas, cookies, ключей, личных адресов и содержимого профилей.
+## Как запустить Silas локально
+
+Создайте форк репозитория и клонируйте его на компьютер. Установите Node.js 24 и npm. Откройте терминал в корневой папке проекта и выполните команды по порядку.
+
+```sh
+git switch -c fix/short-description
+npm ci
+npm run check
+npm test
+npm start
+```
+
+Команда `npm start` собирает и запускает браузер. Если изменения могут затронуть сохранённые профили, используйте отдельную учётную запись операционной системы или виртуальную машину. Для проверки VPN выполните `npm run vendor`, чтобы скачать вспомогательную программу для вашей платформы. Для базовой сборки не нужны приватный ключ и сервис оплаты.
+
+## Где искать нужный код
+
+| Папка | Что в ней находится |
+| --- | --- |
+| `src/main` | Управление окнами, вкладками, сессиями профилей и сетью, обработчики IPC |
+| `src/preload` | Интерфейсы для взаимодействия Electron с кодом веб-страниц |
+| `src/renderer`, `src/startpage` | Панель управления браузером, страница новой вкладки и настройки |
+| `src/shared` | Общие типы и тексты интерфейса на русском и английском языках |
+| `tests` | Модульные тесты и заглушка Electron |
+| `worker` | Отдельный сервис со своим списком зависимостей и файлом фиксации версий |
+
+## Как отправить изменения
+
+- Посвятите один pull request (PR) одной задаче. Опишите проблему, способ проверки и платформы, на которых вы проверили изменения.
+- По возможности добавьте тест в `tests/*.test.ts`, чтобы ошибка не вернулась. При изменении текста интерфейса обновите оба файла в `src/shared/locales`.
+- Если меняете работу профилей, создайте два тестовых профиля. Перезапустите Silas и проверьте, какие данные сохранились. Убедитесь, что старые настройки продолжают работать, даже если в них отсутствуют новые поля.
+- Выполните `npm run check` и `npm test`. Если изменили файлы в `worker/`, перейдите в эту папку и дополнительно выполните `npm ci` и `npm run typecheck`.
+- Просмотрите изменения перед отправкой. Исключите локальные пути, личные данные, сгенерированные файлы и посторонние изменения версий зависимостей. Откройте PR в ветку `main`.

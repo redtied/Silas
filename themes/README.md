@@ -1,38 +1,81 @@
+<a id="en"></a>
+
 # Theme gallery
 
-Silas themes are data, not code: plain JSON with colors, shape and a background motif. So you can take them from here,
-edit them in a text editor and send in your own.
+[Русский](#ru) · [Silas](../README.md#en)
 
-## How to install
+Silas themes are JSON files. You can edit the colours, layout and background in the browser or a text editor.
 
-1. Download a theme file (`*.json`) from this folder.
-2. In the browser: **Settings → Appearance → Import theme** and choose the file.
-3. The theme appears in the list next to the built-in ones. You can open and edit it; changes show at once.
+## How to install a theme
 
-## What is inside
+1. Download one of the `.json` files in this folder.
+2. Open **Settings → Appearance → Import theme** and select the file.
+3. Find the theme alongside the built-in options. Open it to edit the settings and preview changes.
 
-| Field | What it is |
+## Theme files
+
+| Field | Purpose |
 | --- | --- |
-| `tokens` | colors: background, panels, text, "chrome" (buttons and accents), glow, edge, danger, `p1…p6` (profile mark colors) |
-| `params` | shape and typography: corner radius, edge thickness, text size, glass transparency |
-| `motif` | the background: `signs` (field of signs), `galaxy`, `rain` (memory dump), `net` (no animation) |
-| `motifSettings` | settings of the chosen motif: density, speed, brightness and so on |
+| `name`, `author`, `version` | Theme name, creator and version |
+| `tokens` | Colours for backgrounds, panels, text, controls and profile labels (`p1` through `p6`) |
+| `params` | Corner radius, borders, typography and transparency |
+| `motif` | Background style, such as `signs`, `galaxy` or `rain` |
+| `settingsMotif` | Settings specific to that style, such as density, speed or brightness |
 
-The full list of fields and value bounds is in `src/shared/theme.ts`: import checks every field against a whitelist,
-and a theme with foreign keys simply will not load. Files written by older versions (with the old key names) are converted on import.
+For a working example, compare the `settingsMotif` values in Ash and Depth. The [theme definitions](../src/shared/theme.ts) list the supported fields and value ranges. Silas validates the file on import.
 
-## Themes here
+## Available themes
 
-| File | What it is |
+| File | Appearance |
 | --- | --- |
-| [acid.json](acid.json) | "Acid": a black base and one acid-violet accent, field of signs |
-| [ash.json](ash.json) | "Ash": grey stone and an orange edge, calm rain in the background |
-| [depth.json](depth.json) | "Depth": deep blue, a cyan glow, a sparse galaxy |
+| [acid.json](acid.json) | Black background, violet accents and a field of symbols |
+| [ash.json](ash.json) | Stone grey, orange accents and gentle rain |
+| [depth.json](depth.json) | Deep blue, a cyan glow and a sparse galaxy |
 
-## Send in your own
+## Contribute a theme
 
-Open a theme in the browser, tune it and export it (**Appearance → Export theme**). Send the file and
-we will add it here with your name in the `author` field.
+Customise a theme in **Appearance**, then export it as JSON. Include your preferred credit in the `author` field and [open a pull request](../CONTRIBUTING.md#en) with your file in `themes/`.
 
-Pictures and video inside a theme (`.silastheme`) are not taken into the gallery: those are other people's files that would have to be checked and stored.
-JSON can be read by eye in a minute, which is enough to understand what you are installing.
+The gallery accepts JSON themes only. Packages containing images or videos (`.silastheme`) need separate media review and storage.
+
+---
+
+<a id="ru"></a>
+
+# Галерея тем
+
+[English](#en) · [Silas](../README.md#ru)
+
+Темы Silas хранятся в файлах JSON. Цвета, оформление и фон можно менять в браузере или текстовом редакторе.
+
+## Как установить тему
+
+1. Скачайте один из файлов `.json` из этой папки.
+2. Откройте **Настройки → Внешний вид → Импорт темы** и выберите файл.
+3. Новая тема появится в списке рядом со встроенными. Откройте её, чтобы изменить настройки и сразу увидеть результат.
+
+## Как устроен файл темы
+
+| Поле | Назначение |
+| --- | --- |
+| `name`, `author`, `version` | Название темы, автор и версия |
+| `tokens` | Цвета фона, панелей, текста, кнопок и меток профилей (от `p1` до `p6`) |
+| `params` | Радиус скругления, границы элементов, оформление текста и прозрачность |
+| `motif` | Стиль фона, например `signs`, `galaxy` или `rain` |
+| `settingsMotif` | Параметры выбранного фона, например плотность, скорость или яркость |
+
+Чтобы увидеть разницу на примере, сравните значения `settingsMotif` в темах Ash и Depth. Поддерживаемые поля и диапазоны значений перечислены в [описании формата темы](../src/shared/theme.ts). При импорте Silas проверяет файл.
+
+## Доступные темы
+
+| Файл | Оформление |
+| --- | --- |
+| [acid.json](acid.json) | Чёрный фон, фиолетовые акценты и поле символов |
+| [ash.json](ash.json) | Каменно-серый фон, оранжевые акценты и лёгкий дождь |
+| [depth.json](depth.json) | Глубокий синий фон, голубое свечение и галактика с редкими звёздами |
+
+## Как предложить свою тему
+
+Настройте тему в разделе **«Внешний вид»** и экспортируйте её в JSON. В поле `author` укажите имя или псевдоним, под которым хотите опубликовать тему. Добавьте файл в папку `themes/` и [откройте pull request](../CONTRIBUTING.md#ru).
+
+В галерею принимаются только темы в формате JSON. Для пакетов с изображениями или видео (`.silastheme`) нужны отдельная проверка и хранение медиафайлов.

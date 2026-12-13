@@ -1,15 +1,20 @@
-# Образец секретов Worker'а. Настоящий файл — .dev.vars (локально) или `wrangler secret put` (в бою). Здесь только заглушки.
+# Worker template. Use .dev.vars locally and wrangler secret put for deployment. Never commit secrets.
+# Шаблон для Worker. Локально используйте .dev.vars, при развёртывании — wrangler secret put. Не добавляйте секреты в Git.
 
-# Адреса НОВЫЕ, не из Ember: два проекта на одном адресе выдадут одну сумму двум людям.
+# Use unique addresses for each project to avoid matching a payment to the wrong order.
+# Для каждого проекта используйте отдельные адреса, чтобы не связать платёж с чужим заказом.
 WALLET_TRX_ADDRESS=
 WALLET_EVM_ADDRESS=
 
-# Пропуск скрипта выдачи: любая длинная случайная строка (не короче 24 знаков). Тот же — в .env проекта как SILAS_ISSUE_TOKEN.
+# Random issuance token of at least 24 characters. Must match SILAS_ISSUE_TOKEN in the local .env file.
+# Случайный токен выдачи ключей длиной от 24 символов. Должен совпадать с SILAS_ISSUE_TOKEN в локальном файле .env.
 ISSUE_TOKEN=
-# Соль обезличивания IP в ограничителе частоты: любая случайная строка.
+
+# Random salt for hashing IP addresses in the rate limiter.
+# Случайная соль для хеширования IP-адресов при ограничении частоты запросов.
 RL_SALT=
 
-# Необязательное
+# Optional settings. / Необязательные параметры.
 TRONGRID_API_KEY=
 TG_BOT_TOKEN=
 TG_CHAT_ID=
