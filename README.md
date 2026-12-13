@@ -2,64 +2,224 @@
 
 <div align="center">
 
-<img src="build/icon.png" width="82" alt="">
+<img src="build/icon.png" width="112" alt="Silas">
 
 # Silas
 
-**One browser, separate profiles for work and personal browsing.**
+**English** · [Русский](#ru)
 
-[Download Silas](https://github.com/redtied/Silas/releases/latest) · [Русский](#ru) · [Themes](themes/README.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+**An open-source anti-detect browser with unlimited free profiles.**
 
-<img src="docs/themes/steel.jpg" width="860" alt="Silas profile picker on the new tab page in the Steel theme">
+Separate sessions · Proxy or VPN per profile · Built-in ad blocking · Local profile storage
+
+**[Download for Windows, macOS or Linux](https://github.com/redtied/Silas/releases/latest)**
+
+[Features](#features) · [Test results](#checks) · [Installation](#install) · [Pro](#pro) · [Support the project](#support) · [Поддержать проект](#support-ru)
 
 </div>
 
-Silas is an open-source desktop browser for Windows, macOS and Linux, built with Electron and Svelte. You can keep two accounts on the same site signed in side by side. Each profile has its own cookies, site storage, cache and network settings. You can save as many profiles as you need for free.
+---
 
-## Install
+## What is Silas?
 
-Choose an asset from the [latest release](https://github.com/redtied/Silas/releases/latest). The version in the filename may differ from the release tag. The packages are currently unsigned. Check the source of the download before installing.
+Silas is a desktop browser for people who manage several accounts. Keep personal and work email open side by side, switch between client projects or test a website as different users. Each profile has its own cookies, site storage, bookmarks and network settings.
 
-| Platform | Download | Installation |
+Profiles live on your computer. You can start without an email address and create as many profiles as you need. **The free edition has no profile limit.** Pro adds tools for managing profiles in bulk, WireGuard support and built-in chat panels.
+
+Silas runs on **Windows, macOS and Linux**. It uses Chromium through Electron, with a TypeScript and Svelte interface. The source is available under the [MIT licence](LICENSE).
+
+---
+
+## Inside Silas
+
+<table>
+<tr>
+<td width="33%"><img src="docs/themes/steel.jpg" alt="Steel"><br><sub><b>Steel</b></sub></td>
+<td width="33%"><img src="docs/themes/galaxy.jpg" alt="Galaxy"><br><sub><b>Galaxy</b></sub></td>
+<td width="33%"><img src="docs/themes/terminal.jpg" alt="Terminal"><br><sub><b>Terminal</b></sub></td>
+</tr>
+<tr>
+<td width="33%"><img src="docs/themes/brig.jpg" alt="The Brig"><br><sub><b>The Brig</b></sub></td>
+<td width="33%"><img src="docs/themes/last-supper.jpg" alt="The Last Supper"><br><sub><b>The Last Supper</b></sub></td>
+<td width="33%"><img src="docs/themes/school-of-athens.jpg" alt="The School of Athens"><br><sub><b>The School of Athens</b></sub></td>
+</tr>
+</table>
+
+The six themes above use the same start page. In *The Brig* the ship moves with the waves. Other themes add rain, light or a trail of stars that follows the pointer. The gallery includes works by Ivan Aivazovsky, Leonardo da Vinci and Raphael.
+
+Choose a background, adjust the font and corner radius, then arrange the toolbar and start page. Themes are JSON files. Download [Ash](themes/ash.json), [Acid](themes/acid.json) or [Depth](themes/depth.json) from the [theme collection](themes/README.md) and open **Settings → Appearance → Import theme**.
+
+---
+
+## Why we built it
+
+A designer working with six clients might need six signed-in workspaces, even if only two are open today. Closing a project for the week should be as simple as putting its tabs to sleep. When the client comes back, the profile should still be there.
+
+Silas separates the number of profiles you keep from the number of pages running in memory. You can store your entire collection locally, open the profiles you need today and put the rest to sleep.
+
+---
+
+## How it works
+
+- **Session isolation.** Each profile uses a persistent Electron partition (`persist:profile-N`) with separate cookies, local storage, IndexedDB, cache and service workers.
+- **Browser identity.** Profile settings bring together the platform, display, language, time zone and hardware preferences. The built-in check shows how a site sees that combination.
+- **Network.** Proxies and WireGuard tunnels are assigned to individual profiles. If the configured connection fails, Silas is designed to pause loading in that profile. WebRTC has separate privacy controls.
+- **Engine.** Chromium handles rendering and the network stack. Silas manages profiles, browser controls, filtering and per-profile settings.
+
+<a id="checks"></a>
+
+## BrowserLeaks and CreepJS results
+
+The screenshots below come from a Silas profile using a WireGuard connection in Poland. [BrowserLeaks](https://browserleaks.com/webrtc) reported **No Leak** for WebRTC. [CreepJS](https://abrahamjuliot.github.io/creepjs/) showed the Polish time zone and blocked WebRTC connections. These results describe the setup shown here.
+
+<table><tr>
+<td width="50%"><img src="docs/checks/webrtc.jpg" alt="BrowserLeaks WebRTC: no leak"></td>
+<td width="50%"><img src="docs/checks/creepjs.jpg" alt="CreepJS"></td>
+</tr></table>
+
+---
+
+<a id="features"></a>
+
+## Features
+
+### A workspace for each profile
+
+**Separate sessions.** Each profile has its own cookies, cache, local storage, IndexedDB and service workers. Duplicate a profile to reuse its settings. The copy starts with empty site storage, so you can sign in to a different account.
+
+**The right account for a link.** Pin a domain to a profile. If you open that site elsewhere, Silas asks whether to switch. You stay in control of which account opens the page.
+
+**A library you can search.** Add avatars, colour labels and notes. Group profiles by project, find one by name or use a disposable profile for a single session. When importing profiles, you can review what Silas recognised before creating them.
+
+**Sleeping tabs and profiles.** Keep a project open while you work on something else. Silas can unload idle pages to release memory and keep their tabs in place. The default idle timer is 30 minutes. On return, Silas reloads the page and tries to restore your scroll position. Save unfinished forms before putting a tab to sleep.
+
+### Browser profiles and connections
+
+**Fingerprint settings.** Choose Privacy or Anti-detect mode. The profile editor groups the User-Agent, Client Hints, platform, display, CPU, memory, graphics, language and time zone. You can review individual values and check for conflicting settings. The free MacBook preset combines Apple silicon device settings in one selection.
+
+**Profile check.** Open **What you give away** to see your IP and country, WebRTC status, language, time zone, platform, Canvas and audio hashes from inside the current profile.
+
+**Proxy library.** Import HTTP and SOCKS5 proxies, including authenticated connections, and check several entries together. Assign a proxy to a profile and use the exit country's language and time zone settings where appropriate.
+
+**WireGuard VPN (Pro).** Import a configuration from your provider. Each connected profile runs its own tunnel through [wireproxy](https://github.com/windtf/wireproxy). Other applications keep their existing routes. Silas also supports switching to the next saved configuration if a tunnel becomes unavailable.
+
+**Ad and tracker blocking.** The blocker filters network requests and hides matching elements on the page. It uses EasyList, EasyPrivacy, uBlock Origin lists and RU AdList. You can add exceptions for individual domains.
+
+**Passwords and browsing data.** Saved passwords, history and bookmarks belong to the profile. Silas protects these records with the system's secure storage. You can disable history for an individual profile.
+
+**Disposable profiles and quick exit.** A disposable profile is removed when its session ends. The quick-exit command closes Silas and skips tab restoration at the next launch.
+
+**Memory use.** In an earlier test with ten active profiles, the project recorded 1.4–1.8 GB of memory in use and 421 MB after the profiles went to sleep. Actual usage depends on the pages, extensions and operating system.
+
+### Backups and moving between computers
+
+A **settings backup** includes your profile list, themes, layouts, avatars and proxy library without passwords. Schedule these backups to keep a copy of your setup.
+
+A **full backup** also includes cookies and site storage. Create it manually and protect it with a password. Keep that password and your Silas number separately. A full backup can contain active sessions.
+
+On Windows, portable mode stores browser data in a `SilasData` folder next to the executable when a `silas-portable.txt` marker is present. Secrets protected by your Windows account may only open on the original machine.
+
+### Search, languages and extensions
+
+- **Search suggestions** are optional. Enable them for the address bar and the start page.
+- **Page translation** sends page text to the configured provider. In v1.0.1 you can connect a LibreTranslate server or use DeepL with an API key.
+- **Extensions** load from unpacked folders. Extension storage is separate per profile. Compatibility depends on the Chrome APIs available in Electron.
+
+### AI beside the page
+
+The **AI agent** is available on the free plan with your own provider API key. Ask it to find a passage in a long document or compare entries on a page. It can read page content, click and scroll. You can stop the task from the panel. Your provider may charge for API usage and receive text from the current page.
+
+The **Claude and ChatGPT panels** in Pro let you sign in to the services directly and keep a conversation alongside the page you are reading. They use your account with the service.
+
+### Wallet, messaging and migration
+
+**WalletConnect.** Enable the wallet for a chosen profile to connect a compatible site to a mobile wallet. Signing takes place on the phone. The private key stays in the wallet. For source builds, set `SILAS_WC_PROJECT` in your local `.env` file.
+
+**Encrypted chat (Pro).** Messages travel through public Nostr relays. The message body is encrypted. Relays can see metadata such as public identifiers and message times.
+
+**Import from another browser.** Silas previews recognised names, groups, notes, proxy settings, languages, time zones, display settings and cookies before creating profiles. The available fields depend on the export format.
+
+---
+
+## Privacy and compatibility
+
+| Area | Scope |
+| --- | --- |
+| Fingerprint | Some device characteristics, font metrics and worker contexts can reflect the host system. Chromium handles TLS and HTTP/2. Sites can still recognise accounts and devices. Silas cannot guarantee anonymity. |
+| WebRTC | Restrictions on real-time connections can affect browser calls and video meetings. |
+| Local data | Chromium stores cookies and other site data on disk. Silas does not encrypt the entire profile folder. Use a protected OS account and secure your backups. |
+| Sync | Profiles stay local. Use a backup to move your setup to another computer. Window synchronisation in Pro operates on selected open windows. |
+| Extensions | Some Chrome extensions require APIs unavailable in Electron. For compatible wallet sites, Silas includes WalletConnect. |
+| Local API | The Pro API listens on `127.0.0.1` and uses an access token. It exposes Silas commands. Chromium remote debugging is disabled by default. |
+
+---
+
+<a id="install"></a>
+
+## Download and first launch
+
+Choose your package from the **[latest GitHub release](https://github.com/redtied/Silas/releases/latest)**.
+
+| System | Package | Installation |
 | --- | --- | --- |
 | Windows 10/11, x64 | `silas-setup.exe` | Run the installer for your Windows account. |
-| macOS, Apple silicon or Intel | `arm64.dmg` or `x64.dmg` | Choose the matching chip and drag Silas to Applications. |
+| macOS, Apple silicon | `mac-arm64.dmg` | Open the disk image and drag Silas to Applications. |
+| macOS, Intel | `mac-x64.dmg` | Open the disk image and drag Silas to Applications. |
 | Linux, x64 | `.AppImage` or `.deb` | Make the AppImage executable or install the Debian package with your package manager. |
 
-**Keep your 16-digit Silas number private.** Save it in a password manager when you first open the browser. It grants access to your account and cannot be recovered by email. Hide it in screenshots.
-
-## Working with profiles
-
-1. Create a profile for work. Give it a name and a colour so you can recognise it in the toolbar.
-2. Open a site and sign in. Create a second profile and open the same site. The second profile starts with an empty session.
-3. Assign frequently used sites to a profile. Group related profiles in the manager and put idle tabs to sleep to free memory.
-
-| Feature | What you can do |
-| --- | --- |
-| Connections | Configure HTTP or SOCKS5 proxies per profile. Pro also supports your own WireGuard configurations. |
-| Site controls | Block ads and trackers, add exceptions for individual domains and adjust privacy settings. |
-| Appearance | Import a [theme](themes/README.md), choose a background and arrange toolbar controls. |
-| Extensions | Load unpacked extensions. Electron supports a subset of Chrome extension APIs. |
-| Pro | Manage profiles in bulk, synchronise windows and use the built-in chat panels. See the Pro screen for current terms. |
+1. On first launch, **save your 16-digit Silas number** in a password manager. It grants access to your account. There is no email reset. Keep it out of screenshots.
+2. Select **New profile**, give it a name and choose a colour.
+3. Open a site. Create another profile and open the same site to see how independent sessions work.
 
 <details>
-<summary>Preview the Galaxy, Terminal and Brig themes</summary>
+<summary>Installation notes, updates and local files</summary>
 
-| Galaxy | Terminal | The Brig |
-| --- | --- | --- |
-| ![Galaxy](docs/themes/galaxy.jpg) | ![Terminal](docs/themes/terminal.jpg) | ![The Brig](docs/themes/brig.jpg) |
+The packages in v1.0.1 are unsigned. Windows and macOS may display a publisher warning. Use the official release page and check the package source. Some filenames in this release still contain 1.0.0.
+
+On Linux, use a system keyring for saved secrets. For updates, download the new package from Releases. Back up your profiles first.
+
+| System | Default data location |
+| --- | --- |
+| Windows | `%APPDATA%\silas` |
+| macOS | `~/Library/Application Support/silas` |
+| Linux | `~/.config/silas` |
 
 </details>
 
-## Privacy boundaries
+---
 
-- **On this computer.** Each profile uses a separate Electron session. Silas uses the operating system's secure storage for saved secrets. The profile directory as a whole is not encrypted by Silas. Protect backups like the original data.
-- **On websites.** Sites can still recognise accounts, IP addresses, device characteristics and network behaviour. Profile separation and fingerprint settings cannot guarantee anonymity. WebRTC restrictions may affect voice and video calls.
-- **External services.** Translating a page sends text to the configured translation provider. AI requests can include page content. Check the provider before using either feature on sensitive pages. A VPN requires a configuration from your own provider.
+<a id="pro"></a>
 
-## Development
+## Silas Pro
 
-Use Node.js 24 and npm. From a checkout of this repository, run the following commands.
+**Free** includes unlimited profiles, individual proxies, browser privacy controls, ad blocking, sleeping tabs, backups, themes and the AI agent with your own key.
+
+**Pro** adds tools for managing several profiles at once.
+
+| Area | Included in Pro |
+| --- | --- |
+| Profile manager | Group several profiles, change proxies, put profiles to sleep or check their IP addresses together. |
+| Connections | Manage WireGuard configurations and assign one to a profile. |
+| Import and presets | Import cookies in JSON or Netscape format and apply country presets for language, time zone and screen. |
+| Windows | Synchronise clicks and scrolling across selected windows. |
+| Developer tools | Save page scripts and use the token-protected local API. |
+| Communication | Open Claude or ChatGPT beside a page and use encrypted messaging over Nostr relays. |
+
+| Term | 30 days | 90 days | 180 days | 365 days |
+| --- | ---: | ---: | ---: | ---: |
+| Pro | $5 | $13 | $24 | $45 |
+
+Check the Pro screen for current terms. When Pro expires, your profiles and settings stay on the device. Pro connections, including WireGuard tunnels, require an active subscription.
+
+**Activation.** The Silas purchase service handles the order and issues a signed key. The browser verifies the signature and expiry date locally. An existing key can be verified offline.
+
+---
+
+<a id="build"></a>
+
+## Build from source
+
+Silas uses Electron, TypeScript and Svelte. With Node.js 24 and npm installed, run the following from the repository root.
 
 ```sh
 npm ci
@@ -68,66 +228,326 @@ npm test
 npm start
 ```
 
-For VPN development, run `npm run vendor` before starting Silas. See [Contributing](CONTRIBUTING.md) for the source layout and test instructions.
+For WireGuard support, run `npm run vendor` before starting Silas. The script downloads the helper for your platform and checks its SHA-256 digest. See [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout and test workflow.
 
-[Report a bug or suggest a feature](https://github.com/redtied/Silas/issues/new/choose) · [Report a vulnerability privately](SECURITY.md) · [MIT licence](LICENSE)
+Use `npm run build` to compile the application without launching it. Optional configuration is documented in [`.env.example`](.env.example). The free edition runs without these values.
+
+| Command | Output |
+| --- | --- |
+| `npm run dist:win` | Unpacked application in `release/win-unpacked` |
+| `npm run dist:mac` | macOS disk images |
+| `npm run dist:linux` | AppImage and Debian packages |
+
+---
+
+## Licence
+
+Silas is distributed under the [MIT licence](LICENSE). You can inspect, modify and distribute the code with the copyright and licence notice included.
+
+---
+
+<a id="support"></a>
+
+## Support the project
+
+If you use Silas, a star on [GitHub](https://github.com/redtied/Silas) helps other people find it. You can also [report a bug or suggest a feature](https://github.com/redtied/Silas/issues/new/choose), contribute a theme or test a release on your operating system.
+
+For security issues, please [send a private report](SECURITY.md).
+
+### Donations
+
+Donations support development and are separate from a Pro subscription.
+
+**Bitcoin (BTC) · Bitcoin network**
+
+```
+bc1qgmrpdl3f3wv5aj664ujja4uh7rf7ef0rc4gkxz
+```
+
+**BNB and USDT (BEP-20) · BNB Smart Chain**
+
+```
+0xd111C159bF6c0cAD6C5E26205Ff2c71731ff3d2e
+```
+
+Check that the network matches the one listed for the address.
+
+[MIT licence](LICENSE) · [Back to top](#en) · [Русская версия](#ru)
 
 ---
 
 <a id="ru"></a>
 
-## Silas по-русски
+<div align="center">
 
-[Скачать Silas](https://github.com/redtied/Silas/releases/latest) · [English](#en) · [Темы](themes/README.md) · [Участие в разработке](CONTRIBUTING.md#ru) · [Безопасность](SECURITY.md#ru)
+<img src="build/icon.png" width="112" alt="Silas">
 
-Silas — браузер с открытым исходным кодом для Windows, macOS и Linux. В нём можно одновременно работать с двумя аккаунтами одного сайта. У каждого профиля свои cookies, хранилище сайтов, кеш и настройки подключения. Создавать профили можно бесплатно, без ограничения по количеству.
+# Silas
 
-### Установка
+[English](#en) · **Русский**
 
-Выберите файл в [последнем релизе](https://github.com/redtied/Silas/releases/latest). Версия в имени файла может отличаться от тега релиза. У сборок пока нет цифровой подписи. Перед установкой проверьте источник загрузки.
+**Антидетект-браузер с открытым исходным кодом и неограниченным числом бесплатных профилей.**
 
-| Система | Файл | Как установить |
-| --- | --- | --- |
-| Windows 10/11, x64 | `silas-setup.exe` | Запустите установщик под своей учётной записью. |
-| macOS, Apple silicon или Intel | `arm64.dmg` или `x64.dmg` | Выберите файл для своего процессора и перетащите Silas в «Программы». |
-| Linux, x64 | `.AppImage` или `.deb` | Разрешите запуск AppImage или установите пакет через менеджер пакетов. |
+Отдельные сессии · Прокси или VPN для каждого профиля · Блокировка рекламы · Локальное хранение данных
 
-**Сохраните 16-значный номер Silas в менеджере паролей.** Он даёт доступ к аккаунту. Восстановить номер по электронной почте нельзя. Скройте его перед публикацией скриншотов.
+**[Скачать для Windows, macOS или Linux](https://github.com/redtied/Silas/releases/latest)**
 
-### Первые два профиля
+[Возможности](#features-ru) · [Результаты проверок](#checks-ru) · [Установка](#install-ru) · [Pro](#pro-ru) · [Поддержать проект](#support-ru)
 
-1. Создайте рабочий профиль, задайте имя и цвет. По ним вы узнаете профиль на верхней панели.
-2. Войдите на сайт. Создайте личный профиль и откройте тот же сайт. В новом профиле можно войти в другой аккаунт.
-3. Закрепите часто посещаемые сайты за нужными профилями. В менеджере можно объединить профили в группы, а неактивные вкладки отправить в сон, чтобы освободить память.
+</div>
 
-| Возможность | Как использовать |
+---
+
+## Что такое Silas
+
+Silas — браузер для работы с несколькими аккаунтами. В одном окне можно держать рабочую почту, в другом — личную. Для каждого клиента можно создать отдельный профиль, а при разработке сайта — открыть его под разными пользователями. У каждого профиля свои cookies, данные сайтов, закладки и сетевые настройки.
+
+Профили хранятся на компьютере. Для первого запуска не нужна электронная почта. **В бесплатной версии нет лимита на количество профилей.** В Pro доступны групповые операции, WireGuard и встроенные панели чатов.
+
+Silas работает на **Windows, macOS и Linux**. В основе браузера — Chromium и Electron. Интерфейс написан на TypeScript и Svelte, исходный код доступен по [лицензии MIT](LICENSE).
+
+---
+
+## Как выглядит Silas
+
+<table>
+<tr>
+<td width="33%"><img src="docs/themes/steel.jpg" alt="Сталь"><br><sub><b>Сталь</b></sub></td>
+<td width="33%"><img src="docs/themes/galaxy.jpg" alt="Галактика"><br><sub><b>Галактика</b></sub></td>
+<td width="33%"><img src="docs/themes/terminal.jpg" alt="Терминал"><br><sub><b>Терминал</b></sub></td>
+</tr>
+<tr>
+<td width="33%"><img src="docs/themes/brig.jpg" alt="Бриг"><br><sub><b>Бриг</b></sub></td>
+<td width="33%"><img src="docs/themes/last-supper.jpg" alt="Тайная вечеря"><br><sub><b>Тайная вечеря</b></sub></td>
+<td width="33%"><img src="docs/themes/school-of-athens.jpg" alt="Афинская школа"><br><sub><b>Афинская школа</b></sub></td>
+</tr>
+</table>
+
+На скриншотах одна и та же стартовая страница в шести темах. В «Бриге» корабль качается на волнах. В других темах идёт дождь, меняется освещение или за курсором тянется звёздный след. В галерее есть работы Ивана Айвазовского, Леонардо да Винчи и Рафаэля.
+
+Можно выбрать фон, шрифт и радиус скругления, переставить кнопки на панели и элементы стартовой страницы. Темы хранятся в JSON. Скачай [Ash](themes/ash.json), [Acid](themes/acid.json) или [Depth](themes/depth.json) из [коллекции](themes/README.md) и открой **Настройки → Внешний вид → Импорт темы**.
+
+---
+
+## Зачем мы сделали Silas
+
+У дизайнера может быть шесть клиентов и шесть рабочих пространств, хотя сегодня нужны только два. Проект можно отложить на неделю, а потом вернуться к тем же вкладкам, закладкам и аккаунтам.
+
+В Silas количество сохранённых профилей не зависит от того, сколько страниц сейчас открыто. Вся коллекция остаётся на компьютере. Нужные профили можно открыть, а остальные отправить в сон, чтобы освободить память.
+
+---
+
+## Как это устроено
+
+- **Изоляция сессий.** Для каждого профиля Electron создаёт отдельный раздел `persist:profile-N`. У него свои cookies, локальное хранилище, IndexedDB, кеш и сервис-воркеры.
+- **Отпечаток браузера.** В профиле собраны параметры платформы, экрана, языка, часового пояса и оборудования. Встроенная проверка показывает, как их сочетание выглядит со стороны сайта.
+- **Сеть.** Прокси и туннели WireGuard назначаются отдельным профилям. При потере соединения браузер должен остановить загрузку страниц в затронутом профиле. У WebRTC есть отдельные настройки приватности.
+- **Движок.** Chromium отвечает за отрисовку страниц и сетевые соединения. Silas управляет профилями, интерфейсом, фильтрацией запросов и настройками каждой сессии.
+
+<a id="checks-ru"></a>
+
+## Проверка в BrowserLeaks и CreepJS
+
+На скриншотах профиль Silas с подключением через WireGuard в Польше. В тесте WebRTC сервис [BrowserLeaks](https://browserleaks.com/webrtc) показал **No Leak**. В [CreepJS](https://abrahamjuliot.github.io/creepjs/) видны польский часовой пояс и заблокированные соединения WebRTC. Результаты относятся к показанной конфигурации.
+
+<table><tr>
+<td width="50%"><img src="docs/checks/webrtc.jpg" alt="BrowserLeaks WebRTC: нет утечки"></td>
+<td width="50%"><img src="docs/checks/creepjs.jpg" alt="CreepJS"></td>
+</tr></table>
+
+---
+
+<a id="features-ru"></a>
+
+## Возможности
+
+### Что хранится в профиле
+
+**Отдельная сессия.** У каждого профиля свои cookies, кеш, локальное хранилище, IndexedDB и сервис-воркеры. Если уже настроил удобный профиль, создай его копию. Настройки перенесутся, а хранилище сайтов будет пустым. Можно сразу войти в другой аккаунт.
+
+**Правила для ссылок.** Закрепи рабочий сайт за нужным профилем. Если откроешь его в личном, Silas предложит перейти в рабочий. Выбор останется за тобой.
+
+**Менеджер профилей.** Добавляй аватарки, цветовые метки и заметки. Собери профили одного проекта в группу, найди нужный по имени или создай одноразовый профиль на одну сессию. При импорте Silas сначала покажет, какие данные удалось распознать.
+
+**Сон вкладок и профилей.** Можно оставить открытым целый проект и заняться другим. Silas выгрузит неактивные страницы из памяти, а вкладки останутся на своих местах. По умолчанию таймер сна установлен на 30 минут. При возвращении браузер заново загрузит страницу и попробует восстановить положение прокрутки. Перед сном вкладки сохрани незаконченные формы.
+
+### Параметры браузера и подключения
+
+**Настройки отпечатка.** Доступны режимы «Приватность» и «Антидетект». В редакторе профиля собраны User-Agent, Client Hints, платформа, экран, процессор, память, графика, язык и часовой пояс. Значения можно просмотреть по отдельности и проверить на противоречия. В бесплатной версии есть готовый набор параметров MacBook на Apple silicon.
+
+**Проверка профиля.** В разделе «Что ты отдаёшь наружу» видны IP и страна, состояние WebRTC, язык, часовой пояс, платформа и хеши Canvas и аудио. Проверка выполняется внутри текущего профиля.
+
+**Библиотека прокси.** Импортируй HTTP- и SOCKS5-прокси, в том числе с авторизацией. Несколько подключений можно проверить за один раз. Для каждого профиля можно выбрать свой прокси и настроить язык и часовой пояс по стране подключения.
+
+**WireGuard VPN (Pro).** Импортируй конфигурацию своего провайдера. У каждого подключённого профиля свой туннель через [wireproxy](https://github.com/windtf/wireproxy). Остальные программы продолжают работать через свои подключения. Если туннель недоступен, Silas поддерживает переход к следующей сохранённой конфигурации.
+
+**Блокировка рекламы и трекеров.** Блокировщик фильтрует сетевые запросы и скрывает элементы страниц. В числе источников фильтров — EasyList, EasyPrivacy, списки uBlock Origin и RU AdList. Исключения можно добавить для отдельных доменов.
+
+**Пароли и данные браузера.** Сохранённые пароли, история и закладки принадлежат конкретному профилю. Silas защищает эти записи средствами системного хранилища. Историю можно отключить для отдельного профиля.
+
+**Одноразовые профили и быстрый выход.** Одноразовый профиль удаляется по завершении сессии. Команда быстрого выхода закрывает Silas и отключает восстановление вкладок при следующем запуске.
+
+**Расход памяти.** В одном из предыдущих замеров проекта десять активных профилей занимали 1,4–1,8 ГБ оперативной памяти. После перехода в сон потребление снизилось до 421 МБ. Результат зависит от открытых страниц, расширений и операционной системы.
+
+### Резервные копии и перенос данных
+
+**Копия настроек** сохраняет список профилей, темы, расположение элементов, аватарки и библиотеку прокси без паролей. Создание таких копий можно запланировать по расписанию.
+
+**Полная копия** дополнительно включает cookies и хранилище сайтов. Она создаётся вручную и защищается паролем. Внутри могут оставаться активные сессии. Сохрани пароль от копии и номер Silas отдельно.
+
+В портативном режиме на Windows данные хранятся в папке `SilasData` рядом с программой. Режим включается файлом `silas-portable.txt` рядом с исполняемым файлом. Для доступа к секретам, которые защищены учётной записью Windows, может понадобиться исходный компьютер.
+
+### Поиск, перевод и расширения
+
+- **Поисковые подсказки** можно включить для адресной строки и стартовой страницы.
+- **Переводчик** отправляет текст страницы выбранному сервису. В версии 1.0.1 можно подключить сервер LibreTranslate или DeepL со своим API-ключом.
+- **Расширения** загружаются из распакованных папок. У каждого профиля своё хранилище расширений. Совместимость зависит от поддержки API Chrome в Electron.
+
+### ИИ рядом со страницей
+
+**ИИ-агент** доступен в бесплатной версии со своим API-ключом. Попроси его найти нужный фрагмент в длинном документе или сравнить записи на странице. Агент умеет читать страницу, нажимать кнопки и прокручивать содержимое. Задачу можно остановить из панели. Провайдер модели может получать текст страницы и взимать плату за запросы.
+
+**Панели Claude и ChatGPT** в Pro открываются рядом с сайтом. Например, можно читать статью и обсуждать её в соседней панели. Входишь в свой аккаунт прямо на сайте сервиса.
+
+### Кошелёк, переписка и перенос профилей
+
+**WalletConnect.** Включи кошелёк для выбранного профиля, чтобы связать совместимый сайт с мобильным кошельком. Подписание происходит на телефоне. Приватный ключ остаётся в кошельке. При сборке из исходников укажи `SILAS_WC_PROJECT` в локальном файле `.env`.
+
+**Зашифрованный чат (Pro).** Сообщения проходят через публичные ретрансляторы Nostr. Содержимое сообщений зашифровано. Ретрансляторам доступны метаданные, включая публичные идентификаторы и время отправки.
+
+**Переезд из другого браузера.** Перед созданием профилей Silas показывает распознанные названия, группы, заметки, параметры прокси, языки, часовые пояса, настройки экрана и cookies. Набор доступных данных зависит от формата экспорта.
+
+---
+
+## Приватность и совместимость
+
+| Область | Что важно знать |
 | --- | --- |
-| Сеть | Настройте HTTP- или SOCKS5-прокси для каждого профиля. В Pro можно подключить собственную конфигурацию WireGuard. |
-| Сайты | Включите блокировку рекламы и трекеров, добавьте исключения для отдельных доменов и настройте приватность. |
-| Оформление | Импортируйте [тему](themes/README.md), выберите фон и расположение кнопок. |
-| Расширения | Загрузите распакованное расширение. Electron поддерживает часть API расширений Chrome. |
-| Pro | Управляйте несколькими профилями сразу, синхронизируйте окна и открывайте чаты в боковой панели. Актуальные условия есть в разделе Pro. |
+| Отпечаток | Часть параметров оборудования, отрисовка шрифтов и данные отдельных воркеров могут зависеть от системы. За TLS и HTTP/2 отвечает Chromium. Сайты могут распознавать аккаунты и устройства. Silas не гарантирует анонимности. |
+| WebRTC | Ограничения соединений в реальном времени могут влиять на звонки и видеоконференции. |
+| Локальные данные | Chromium хранит cookies и другие данные сайтов на диске. Silas не шифрует папку профиля целиком. Защити учётную запись системы и резервные копии. |
+| Синхронизация | Профили хранятся локально. Для переноса на другой компьютер используй резервную копию. Синхронизация окон в Pro работает между выбранными открытыми окнами. |
+| Расширения | Некоторым расширениям Chrome нужны API, недоступные в Electron. Для подключения кошелька к совместимым сайтам в Silas есть WalletConnect. |
+| Локальный API | API в Pro работает на `127.0.0.1` и требует токен доступа. Он предоставляет команды Silas. Удалённая отладка Chromium по умолчанию отключена. |
 
-### Границы приватности
+---
 
-- **На компьютере.** Профили используют отдельные сессии Electron. Silas хранит секреты с помощью системного хранилища. Папка профиля целиком не зашифрована. Берегите резервные копии так же, как исходные данные.
-- **На сайтах.** Сайт может распознать аккаунт, IP-адрес, характеристики устройства и особенности сетевого соединения. Разделение профилей и настройки отпечатка не гарантируют анонимности. Ограничения WebRTC могут мешать звонкам.
-- **Во внешних сервисах.** При переводе страницы её текст отправляется выбранному сервису. Запросы к ИИ могут содержать данные со страницы. Перед работой с личными данными проверьте, какой сервис выбран. Для VPN нужна конфигурация вашего провайдера.
+<a id="install-ru"></a>
 
-### Разработка
+## Скачать и запустить
 
-Для запуска из исходников нужны Node.js 24 и npm. Выполните [команды запуска](#development) из корня проекта. Для работы с VPN сначала выполните `npm run vendor`. Как подготовить изменения и запустить проверки, описано в [CONTRIBUTING.md](CONTRIBUTING.md#ru).
+Выбери подходящий файл в **[последнем релизе на GitHub](https://github.com/redtied/Silas/releases/latest)**.
 
-[Сообщить об ошибке или предложить функцию](https://github.com/redtied/Silas/issues/new/choose) · [Приватный отчёт об уязвимости](SECURITY.md#ru) · [Лицензия MIT](LICENSE)
+| Система | Файл | Установка |
+| --- | --- | --- |
+| Windows 10/11, x64 | `silas-setup.exe` | Запусти установщик под своей учётной записью. |
+| macOS, Apple silicon | `mac-arm64.dmg` | Открой образ и перетащи Silas в «Программы». |
+| macOS, Intel | `mac-x64.dmg` | Открой образ и перетащи Silas в «Программы». |
+| Linux, x64 | `.AppImage` или `.deb` | Разреши запуск AppImage или установи пакет через менеджер пакетов. |
+
+1. При первом запуске **сохрани 16-значный номер Silas** в менеджере паролей. Он даёт доступ к аккаунту. Восстановить номер по почте нельзя. Скрой его на скриншотах.
+2. Выбери «Новый профиль», придумай имя и задай цвет.
+3. Открой сайт. Создай ещё один профиль и открой в нём тот же сайт, чтобы увидеть, как работают независимые сессии.
 
 <details>
-<summary>Support the project / Поддержать проект</summary>
+<summary>Особенности установки, обновления и папки с данными</summary>
 
-Voluntary donations are separate from Pro. Добровольные пожертвования не связаны с подпиской Pro.
+У пакетов версии 1.0.1 пока нет цифровой подписи. Windows и macOS могут показать предупреждение об издателе. Скачивай сборки с официальной страницы релизов. В названиях некоторых файлов этого выпуска осталась версия 1.0.0.
 
-| Network / Сеть | Address / Адрес |
+На Linux для сохранения секретов понадобится системное хранилище ключей. Обновления скачиваются вручную со страницы релизов. Перед обновлением сделай резервную копию профилей.
+
+| Система | Папка данных по умолчанию |
 | --- | --- |
-| Bitcoin (BTC) | `bc1qgmrpdl3f3wv5aj664ujja4uh7rf7ef0rc4gkxz` |
-| BNB Smart Chain (BNB, USDT BEP-20) | `0xd111C159bF6c0cAD6C5E26205Ff2c71731ff3d2e` |
+| Windows | `%APPDATA%\silas` |
+| macOS | `~/Library/Application Support/silas` |
+| Linux | `~/.config/silas` |
 
 </details>
+
+---
+
+<a id="pro-ru"></a>
+
+## Silas Pro
+
+**Бесплатно** доступны профили без ограничений по количеству, отдельные прокси, настройки приватности, блокировка рекламы, сон вкладок, резервные копии, темы и ИИ-агент со своим ключом.
+
+**Pro** добавляет возможности для работы с несколькими профилями одновременно.
+
+| Раздел | Что добавляет Pro |
+| --- | --- |
+| Менеджер профилей | Объединение в группы, смена прокси, перевод в сон и проверка IP сразу для нескольких профилей. |
+| Подключения | Управление конфигурациями WireGuard и подключение VPN к отдельному профилю. |
+| Импорт и шаблоны | Импорт cookies из JSON и Netscape. Шаблоны стран с языком, часовым поясом и экраном. |
+| Окна | Синхронизация кликов и прокрутки между выбранными окнами. |
+| Разработка | Сохранённые скрипты для страниц и локальный API с доступом по токену. |
+| Общение | Claude и ChatGPT в боковой панели, зашифрованные сообщения через ретрансляторы Nostr. |
+
+| Срок | 30 дней | 90 дней | 180 дней | 365 дней |
+| --- | ---: | ---: | ---: | ---: |
+| Pro | $5 | $13 | $24 | $45 |
+
+Актуальные условия есть в разделе Pro. Когда подписка заканчивается, профили и настройки остаются на компьютере. Для подключений через встроенный WireGuard нужна активная подписка.
+
+**Активация.** Сервер Silas обрабатывает заказ и выдаёт подписанный ключ. Браузер проверяет подпись и срок действия локально. Для проверки уже выданного ключа подключение к серверу активации не требуется.
+
+---
+
+<a id="build-ru"></a>
+
+## Сборка из исходников
+
+Silas написан на TypeScript и Svelte, в основе браузера — Electron. Установи Node.js 24 с npm и выполни команды из корня репозитория.
+
+```sh
+npm ci
+npm run check
+npm test
+npm start
+```
+
+Для поддержки WireGuard перед запуском выполни `npm run vendor`. Скрипт скачает вспомогательную программу для твоей системы и проверит её контрольную сумму SHA-256. Устройство проекта и порядок тестирования описаны в [CONTRIBUTING.md](CONTRIBUTING.md#ru).
+
+Команда `npm run build` собирает приложение без запуска. Дополнительные параметры сборки описаны в [`.env.example`](.env.example). Для запуска бесплатной версии они не нужны.
+
+| Команда | Результат |
+| --- | --- |
+| `npm run dist:win` | Распакованное приложение в `release/win-unpacked` |
+| `npm run dist:mac` | Образы DMG для macOS |
+| `npm run dist:linux` | AppImage и DEB для Linux |
+
+---
+
+## Лицензия
+
+Silas распространяется по [лицензии MIT](LICENSE). Код можно изучать, изменять и распространять с сохранением текста лицензии и уведомления об авторских правах.
+
+---
+
+<a id="support-ru"></a>
+
+## Поддержать проект
+
+Если пользуешься Silas, поставь звезду на [GitHub](https://github.com/redtied/Silas). Так другим будет проще найти браузер. Ещё можно [рассказать об ошибке или предложить функцию](https://github.com/redtied/Silas/issues/new/choose), поделиться темой или проверить релиз на своей системе.
+
+Если нашёл уязвимость, [напиши о ней приватно](SECURITY.md#ru).
+
+### Пожертвования
+
+Добровольные пожертвования идут на развитие Silas. Подписка Pro оформляется отдельно.
+
+**Биткоин (BTC) · сеть Bitcoin**
+
+```
+bc1qgmrpdl3f3wv5aj664ujja4uh7rf7ef0rc4gkxz
+```
+
+**BNB и USDT (BEP-20) · сеть BNB Smart Chain**
+
+```
+0xd111C159bF6c0cAD6C5E26205Ff2c71731ff3d2e
+```
+
+Перед отправкой проверь, что выбрана указанная сеть.
+
+[Лицензия MIT](LICENSE) · [К началу русской версии](#ru) · [English](#en)
