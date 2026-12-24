@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#070709"><meta name="description" content="Silas is an open-source browser with unlimited saved profiles, independent sessions, proxies and local data. Windows, macOS and Linux."><link rel="alternate" hreflang="ru" href="index.html"><link rel="alternate" hreflang="en" href="en.html"><link rel="alternate" hreflang="x-default" href="index.html">
+<title>Silas — unlimited browser profiles</title>
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="slices.js"></script>
+<script defer src="silver.js"></script>
+<script defer src="main.en.js"></script>
+<script defer src="motion.en.js"></script>
+<script defer src="night.en.js"></script>
+<script defer src="locale.js"></script></head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M4 7h3m5 0h8M4 17h8m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v5q0 6 8 10 8-4 8-10V6Z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="win" viewBox="0 0 20 20"><path stroke="none" fill="currentColor" d="M1 1h8.4v8.4H1zm9.6 0H19v8.4h-8.4zM1 10.6h8.4V19H1zm9.6 0H19V19h-8.4z"/></symbol>
+<symbol id="gh" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.63 22.41c.57.11.78-.24.78-.55v-2.14c-3.2.7-3.88-1.36-3.88-1.36-.52-1.32-1.27-1.67-1.27-1.67-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.25.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.81 1.18 1.84 1.18 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.14c0 .31.21.67.79.55A11.5 11.5 0 0 0 12 .7Z"/></symbol>
+<symbol id="logo" viewBox="0 0 100 100">
+<g transform="rotate(1.65 50 50)"><g transform="rotate(-1.65 50 50)" id="glyph"><text text-anchor="middle" x="50" y="80" fill="currentColor" stroke="none" style="font:700 86px Unbounded">S</text></g></g>
+</symbol>
+</defs>
+</svg>
+<header><div class="wrap bar">
+<a class="brand" href="#home"><svg><use href="#logo"/></svg>Silas</a>
+<nav id="links"><a href="#profiles">Browser</a><a class="nightLink" href="#activity">Tab sleep</a><a href="#features">Features</a><a href="#pro">Pro</a><a href="#docs">Guides</a><a href="#about">About</a><a class="phone" href="#themes">Themes</a><a class="phone" href="#faq">Frequently asked questions</a><a class="phone" href="#support">Support</a></nav>
+<div class="tools"><a class="langSwitch" href="index.html" data-language-switch="index.html" hreflang="ru" lang="ru" aria-label="Russian version">RU</a><a class="source" href="https://github.com/redtied/Silas" target="_blank" rel="noopener"><svg><use href="#gh"/></svg><span>GitHub</span><span class="star" id="stars" title="GitHub stars">☆ 13</span></a>
+<button class="mini" data-download>Download <svg><use href="#down"/></svg></button>
+<button id="menu" aria-label="Menu" aria-controls="links" aria-expanded="false"><svg><path d="M3 8h18M3 16h18"/></svg></button>
+</div></div></header>
+<main id="home">
+<section class="hero">
+<canvas id="field" aria-hidden="true"></canvas>
+<div class="wrap scene">
+<div class="copy">
+<a class="release mono" href="#updates"><span class="light"></span>Silas v1.0.1 <span class="dash"></span> What is new <svg><use href="#chev"/></svg></a>
+<h1>One browser.<br><span class="silver"><svg class="loop" viewBox="0 0 108 54" role="img" aria-label="Unlimited"><defs><linearGradient id="steel" x2="0.8" y2="1"><stop stop-color="#878996"/><stop offset=".35" stop-color="white"/><stop offset=".62" stop-color="#a1a1b0"/><stop offset="1" stop-color="#ebebf4"/></linearGradient></defs><path d="M54 27C43 14 36 6 25 6 0 6 0 48 25 48 45 48 62 6 82 6c27 0 27 42 0 42-11 0-18-9-28-21Z" stroke="url(#steel)" stroke-width="11"/></svg> profiles.</span></h1>
+<p>An open-source antidetect browser. Separate cookies, fingerprint settings and proxies for every profile.</p>
+<div class="actions"><button data-download class="primary"><svg><use href="#down"/></svg>Download Silas</button><a class="tour" href="#profiles">See how it works <svg><use href="#arrow"/></svg></a></div>
+<div class="systems mono">Free <span>/</span> Windows <span>·</span> macOS <span>·</span> Linux</div>
+</div>
+<div class="sculpture" id="sculpture">
+<div id="glass">
+<div class="registration" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<canvas id="model" aria-label="A three-dimensional Silas mark made of ten stripes"></canvas>
+<canvas id="fallback" hidden></canvas>
+</div>
+<div class="motionline"><a class="mono" href="#activity">[ Night shift ↓ ]</a><button id="pause" aria-label="Pause animation" title="Pause animation"><svg viewBox="0 0 24 24"><path d="M8 6v12m8-12v12"/></svg></button></div>
+</div>
+</div>
+</section>
+<section class="wrap stage" id="profiles">
+<div class="fig mono"><span><em>01</em> / Browser</span><span>Interactive demo</span></div>
+<div class="window">
+<div class="tabs"><button class="mocktab" data-dismiss><svg class="sicon"><use href="#logo"/></svg>New tab</button><button data-panel="create" title="Create profile" aria-label="Create profile"><svg><use href="#plus"/></svg></button><button class="expand" id="expand" aria-label="Expand demo" title="Expand demo"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button></div>
+<div class="toolbar">
+<button data-panel="settings" title="Silas settings" aria-label="Silas settings"><svg class="sicon"><use href="#logo"/></svg></button>
+<button id="prev" title="Previous profile" aria-label="Previous profile"><svg class="back"><use href="#arrow"/></svg></button>
+<button id="next" title="Next profile" aria-label="Next profile"><svg><use href="#arrow"/></svg></button>
+<button class="address" data-panel="help" aria-label="Search the Silas site"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>Search the Silas site</button>
+<button data-panel="privacy" title="Profile protection" aria-label="Profile protection"><svg><use href="#shield"/></svg></button>
+<button data-panel="appearance" title="Choose a theme" aria-label="Choose a theme"><svg><use href="#tune"/></svg></button>
+<button class="who" id="who" aria-controls="panel" aria-expanded="false"><i class="avatar"></i><b>Personal</b><svg><use href="#chev"/></svg></button>
+</div>
+<div class="viewport">
+<div class="page" data-theme="0"><canvas id="orbit" aria-hidden="true"></canvas></div>
+<div class="start"><strong>Silas</strong><button data-panel="help">Search the Silas site</button><div class="quick"></div></div>
+<aside id="panel" aria-label="Profile menu" hidden></aside>
+</div>
+</div>
+<div class="caption"><div><span class="mono" id="count">01 / 03</span><p id="desc" aria-live="polite"></p></div><button id="reopen" class="mini">Profile menu <svg><use href="#chev"/></svg></button></div>
+<div class="workshop">
+<div class="worktitle"><h2>Try it yourself</h2><p>Changes apply to the demo above and reset when you refresh the page.</p></div>
+<div class="cases">
+<div><strong>Two mailboxes</strong><p>Keep personal email in the first profile. Choose a different color for work so you can tell the windows apart at a glance.</p><button data-try="switch">Switch profile</button></div>
+<div><strong>A project for a new client</strong><p>Give the project a name and a theme. In the actual browser, it can also have its own download folder and proxy.</p><button data-try="create">Create profile</button></div>
+<div><strong>Test a site as a guest</strong><p>Open a disposable profile. In Silas it is removed when its session ends; in this demo, it disappears when you switch back.</p><button data-try="guest">Open disposable profile</button></div>
+</div></div></section>
+<section id="activity" class="wrap part">
+<div class="fig mono"><span><em>02</em> / Tab sleep</span><button class="nothing" id="freeze">Pause animation</button></div>
+<div class="intro"><h2>Night shift</h2><p>Five cats, five tabs. Choose which one stays on duty and move the clock forward by half an hour.</p></div>
+<div class="night">
+<canvas id="skyline" aria-hidden="true"></canvas>
+<div class="nightTop"><time id="clock">23:30</time><span id="nightCounts" aria-live="polite"></span></div>
+<div class="cats" aria-label="Choose the active tab"></div>
+</div>
+<div class="nightBottom"><p id="nightTip" aria-live="polite"></p><div><button id="rewind" class="mini" aria-label="Start over" title="Start over">↺</button><button id="skip" class="mini">+ 30 min <svg><use href="#arrow"/></svg></button></div></div>
+<div class="facts">
+<div><strong>When a tab sleeps</strong><p>By default, Silas unloads a background page after 30 minutes of inactivity. The current tab stays open.</p></div>
+<div><strong>What stays</strong><p>The tab keeps its address and position in the window. When you return, Silas reloads the page and tries to restore your scroll position. Save unfinished forms first.</p></div>
+<div><strong>Change the settings</strong><p>In Tab sleep, change the idle interval or choose Never. Entire profiles have a separate timer. <button data-read="sleep">Learn more →</button></p></div>
+</div></section>
+<section id="features" class="wrap part">
+<div class="fig mono"><span><em>03</em> / Features</span><span>Silas v1.0.1</span></div>
+<div class="intro"><h2>Inside Silas</h2><p>How profile data is separated, how to configure a connection and what happens when you move to another device.</p></div>
+<div class="reader" id="catalog"></div><div class="boundary"><h3>What is separated across profiles?</h3><div class="dataRows"></div></div>
+</section>
+<section class="wrap part" id="themes">
+<div class="fig mono"><span><em>04</em> / Appearance</span><span>06 themes</span></div>
+<div class="intro"><h2>Six Silas themes</h2><p>From the restrained Steel theme to moving paintings. Select a theme to view it full screen. Try the first three in the <a href="#profiles">demo</a>.</p></div>
+<div class="gallery"></div>
+</section>
+<section class="wrap part" id="pro">
+<div class="fig mono"><span><em>05</em> / Pricing</span><span>USD</span></div>
+<div class="intro"><h2>Free and Pro</h2><p>Pro adds tools for managing multiple profiles, synchronizing windows and connecting to WireGuard. Your profiles and settings remain when your subscription ends.</p></div>
+<div class="compare">
+<div><h3>Silas</h3><span class="price">$0</span><p>No subscription</p>
+<ul><li>Unlimited saved profiles</li><li>HTTP and SOCKS5 proxies per profile</li><li>Ad and tracker blocking</li><li>Tab sleep and backups</li><li>Themes, extensions and page translation</li><li>AI agent with your own API key</li></ul>
+<button data-download class="primary">Download Silas <svg><use href="#down"/></svg></button></div>
+<div><h3>Silas Pro</h3><span class="price" id="amount">$5</span><p id="term">For 30 days</p>
+<ul><li>Everything in the free edition</li><li>Bulk profile management</li><li>WireGuard with your own provider</li><li>Window sync, scripts and local API</li><li>Cookie import and country presets</li><li>Claude and ChatGPT panels, Nostr chat</li></ul>
+<div class="periods" aria-label="Subscription period"><button aria-pressed="true">30 days</button><button>90 days</button><button>180 days</button><button>365 days</button></div>
+<small>Subscribe from the Pro section in the browser.</small></div>
+</div></section>
+<section class="wrap part" id="docs">
+<div class="fig mono"><span><em>06</em> / Guides</span><span>Windows / macOS / Linux</span></div>
+<div class="intro"><h2>From setup to migration</h2><p>Choose a platform or a task. Commands and settings names refer to version 1.0.1.</p></div>
+<div class="reader" id="manual"></div><div class="keys">
+<div><h3>Keyboard shortcuts</h3><div class="periods" id="keyOS"><button aria-pressed="true">Windows / Linux</button><button aria-pressed="false">macOS</button></div></div>
+<div class="keylist"></div></div>
+</section>
+<section class="wrap part" id="faq">
+<div class="fig mono"><span><em>07</em> / FAQ</span><span>FAQ</span></div>
+<div class="faq"><h2>Frequently asked questions</h2><div id="questions"></div></div>
+</section>
+<section class="wrap part" id="about">
+<div class="fig mono"><span><em>08</em> / About</span><span>MIT license</span></div>
+<div class="intro story"><h2>Why we built Silas</h2><div>
+<p>A designer might have six clients. Today only two projects need attention; next month the other four will need their tabs and accounts back. We wanted reopening the profile to be enough.</p>
+<p>That is why Silas lets you keep every profile without a subscription. Data stays on your computer, and idle tabs can be unloaded from memory. Pro brings together tools that save time when managing whole groups of profiles.</p>
+<p>Silas is built on Chromium and Electron, with a TypeScript and Svelte interface. It runs on Windows, macOS and Linux. You can inspect, modify and distribute the code under the MIT license.</p>
+</div></div>
+<div class="labnote"><h3>How we tested memory use</h3><p>In an earlier test, Silas used 1.4–1.8 GB of RAM with ten active profiles. After the profiles went to sleep, usage dropped to 421 MB.</p>
+<div class="bench"><div><span>10 active profiles</span><i></i><b>1.4–1.8 GB</b></div><div><span>After sleep</span><i></i><b>421 MB</b></div></div>
+<small>This is a single historical measurement. Actual usage depends on the pages, extensions and operating system. Check the task manager to compare on your own device.</small></div>
+<div class="stack mono"><span>Chromium</span><span>Electron</span><span>TypeScript</span><span>Svelte</span></div>
+</section>
+<section class="wrap part" id="updates">
+<div class="fig mono"><span><em>09</em> / Release notes</span><span>v1.0.1</span></div>
+<div class="faq"><h2>Silas 1.0.1</h2><div><ul><li>macOS has a single-row toolbar. Tabs appear when a second page is opened.</li><li>Windows font support on Mac has been added.</li><li>The VPN exit country is now resolved earlier when launching a profile.</li><li>Video playback on Kick and other players has been restored.</li><li>Page translation now supports LibreTranslate and DeepL.</li><li>Silas can be set as the default browser on Windows.</li></ul></div></div>
+</section>
+<section class="wrap part" id="support">
+<div class="fig mono"><span><em>10</em> / Support</span><span>Silas</span></div>
+<div class="faq"><h2>Support the project</h2><div>
+<details><summary>Suggest an idea or report a bug</summary><p>Include the Silas version and operating system, reproduction steps, expected behavior and actual result. For feature ideas, describe a real use case. Redact your Silas number, cookies, keys and personal information.</p><a href="https://github.com/redtied/Silas/issues/new/choose">Open GitHub form ↗</a></details>
+<details id="security"><summary>Report a vulnerability</summary><p>If data crosses profile boundaries or a site gains access to privileged browser functions, send a private report. Include the version, OS and steps using a test profile. Remove secrets and keep vulnerability details out of public issues.</p><a href="https://github.com/redtied/Silas/security/advisories/new">Open private form ↗</a></details>
+<details><summary>Contribute to development</summary><p>Fork and clone the repository, then install Node.js 24 and npm. Run these commands from the project root. In your PR, explain the problem you solved and which platform you tested.</p><pre>git switch -c fix/short-description
+npm ci
+npm run check
+npm test
+npm start</pre><a href="https://github.com/redtied/Silas">View source ↗</a></details>
+<details><summary>Support Silas</summary><p>Star the repository, share a theme or tell colleagues about the browser. Donations and Pro subscriptions are separate.</p><a href="https://github.com/redtied/Silas#support-ru">Project donation details on GitHub ↗</a></details>
+</div></div>
+</section>
+<section class="wrap final"><svg class="sicon"><use href="#logo"/></svg><h2>Download Silas</h2><p>Windows 10 and 11 · macOS · Linux</p><button class="primary" data-download><svg><use href="#down"/></svg>Choose platform</button></section>
+</main>
+<footer class="wrap"><a class="brand" href="#home"><svg><use href="#logo"/></svg>Silas</a><a href="#about">About</a><a href="#docs">Guides</a><a href="#faq">FAQ</a><a href="#support">Support</a><a class="mono" href="#home">Back to top ↑</a></footer>
+<dialog id="lightbox" aria-label="Theme preview"><form method="dialog"><button class="close" aria-label="Close">×</button></form>
+<img alt=""><div><button id="themeBack" aria-label="Previous theme">←</button><span class="mono" id="themeTitle"></span><button id="themeForward" aria-label="Next theme">→</button></div></dialog>
+<dialog id="downloads" aria-labelledby="dlTitle"><form method="dialog"><button class="close" aria-label="Close">×</button></form>
+<div class="mono">Silas v1.0.1</div><h2 id="dlTitle">Download Silas</h2>
+<div class="packages"></div><p class="downloadNote">Release 1.0.1. Some filenames still contain 1.0.0. Packages are unsigned; check the official download source.</p><a class="all" href="#docs" id="installLink">Installation guide ↓</a></dialog>
+</body></html>
