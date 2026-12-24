@@ -81,9 +81,9 @@ function renderer(c){
      lum+=streak*.32;
      lum-=.31*peak(a+.04,5.)+.21*peak(d+.1,7.);
      lum=lum>.8?.8+.23*(1.-exp(-4.*(lum-.8))):lum;
-     vec3 silver=vec3(.95,.96,1.)*max(.054,lum);
-     silver+=vec3(.025,.027,.055)*(1.-blend)+vec3(.04,.04,.067)*peak(a-.4,2.);
-     silver+=vec3(.08,.02,.15)*pow(edge,3.);
+     vec3 silver=vec3(.96,.97,.98)*max(.054,lum);
+     silver+=vec3(.027,.029,.031)*(1.-blend)+vec3(.045,.047,.049)*peak(a-.4,2.);
+     silver+=vec3(.038,.042,.048)*pow(edge,3.);
      silver+=(random(gl_FragCoord.xy)-.5)*.018;
      gl_FragColor=vec4(silver,1.);
    }`)

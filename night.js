@@ -171,7 +171,7 @@ function update(message){
  $('#nightTip').textContent=message
  Array.from(root.children).forEach((b,k)=>{
   b.setAttribute('aria-pressed',k===focus);b.classList.toggle('asleep',rest[k])
-  b.setAttribute('aria-label',labels[k]+(rest[k]?' — разбудить':k===focus?' — активна':' — выбрать'))
+  b.setAttribute('aria-label',labels[k]+(rest[k]?': разбудить':k===focus?': активна':': выбрать'))
  })
  render()
 }

@@ -210,23 +210,6 @@ function expandDemo(on){
 }
 $('#expand').onclick=()=>expandDemo(!$('.window').classList.contains('expanded'))
 panel.addEventListener('click',e=>{if(e.target.closest('a'))expandDemo(false)})
-// Fetch a public aggregate only. The offline value is the last verified snapshot.
-async function updateStars(){
- const stars=$('#stars')
- const display=(n,when)=>{stars.textContent='☆ '+n.toLocaleString('en-US');stars.title='GitHub stars · '+when}
- display(13,'saved value')
- try{
-  const prev=JSON.parse(sessionStorage.getItem('silas-stars')||'null')
-  if(prev&&Date.now()-prev.time<900000){display(prev.value,'updated within 15 minutes');return}
-  const r=await fetch('https://api.github.com/repos/redtied/Silas',{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(4500)})
-  if(!r.ok)return
-  const value=(await r.json()).stargazers_count
-  if(!Number.isInteger(value))return
-  display(value,'updated just now')
-  sessionStorage.setItem('silas-stars',JSON.stringify({value,time:Date.now()}))
- }catch{}
-}
-updateStars()
 
 const gallery=$('.gallery'),lightbox=$('#lightbox')
 let slide=0
@@ -239,7 +222,7 @@ function viewSlide(i){
 }
 labels.forEach((label,i)=>{
  const b=document.createElement('button')
- b.innerHTML='<img loading="lazy" src="assets/themes/'+themeFiles[i]+'.jpg" alt=""><span>'+label+ico('out')+'</span>'
+ b.innerHTML='<img loading="lazy" src="assets/themes/'+themeFiles[i]+'.jpg" alt=""><span>'+label+'</span>'
  b.onclick=()=>viewSlide(i);gallery.append(b)
 })
 $('#themeBack').onclick=()=>viewSlide(slide-1)
@@ -386,7 +369,7 @@ answers.forEach(([q,a],i)=>{
  const item=$('#questions').children[i]
  index.push([q,q+' '+a,item,()=>item.open=true])
 })
-for(const [id,title] of [['activity','Tab and profile sleep'],['themes','Theme gallery'],['pro','Silas Pro pricing'],['about','About'],['updates','What is new'],['support','Help and support']]){
+for(const [id,title] of [['activity','Tab and profile sleep'],['themes','Theme gallery'],['pro','Silas Pro pricing'],['about','About'],['updates','What is new'],['support','Help and support'],['website-data','Website data'],['license','License and Pro']]){
  const section=document.getElementById(id)
  index.push([title,title+' '+section.textContent,section,()=>{}])
 }
@@ -403,13 +386,4 @@ function searchSite(){
     b.onclick=()=>{closePanel();expandDemo(false);activate();target.scrollIntoView({block:'start'})}
     results.append(b)
  }
-}
-if(!motion.matches){
- const reveal=new IntersectionObserver(entries=>{
-   for(const e of entries)if(e.isIntersecting){
-     e.target.animate([{transform:'translateY(15px)',opacity:.5},{transform:'none',opacity:1}],{duration:570,easing:'cubic-bezier(.22,1,.36,1)'})
-     reveal.unobserve(e.target)
-   }
- },{rootMargin:'0px 0px -3% 0px'})
- all('.part .intro,.night,.gallery button,.reader,.faq,.final').forEach(el=>reveal.observe(el))
 }

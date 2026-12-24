@@ -15,7 +15,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .mono{font:400 12px/1.5 'JetBrains Mono',monospace;letter-spacing:-.03em}
 header{border-bottom:1px solid #ffffff17;background:var(--bg);position:relative;z-index:5}
 .bar{height:82px;justify-content:space-between}
-.brand{font:600 26px/1 Unbounded;letter-spacing:-.055em;gap:7px}
+.brand{font:600 26px/1 Unbounded,Arial,sans-serif;letter-spacing:-.055em;gap:7px}
 .brand svg,.sicon{width:44px;height:44px;mask-image:repeating-linear-gradient(1.7deg,black 0 1.65px,transparent 1.65px 4.1px)}
 .brand svg{margin-left:-7px}
 nav,.tools{gap:clamp(16px,2.1vw,39px)}
@@ -229,7 +229,7 @@ pre{overflow:auto}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:48px}
 .compare>div{border-top:1px solid #ffffff3b;padding-top:25px}
 .compare>div+div{border-color:var(--accent)}
-.compare h3{margin:0 0 12px;font:500 21px Unbounded}
+.compare h3{margin:0 0 12px;font:500 21px Unbounded,Arial,sans-serif}
 .price{font-size:52px;letter-spacing:-.09em}
 .compare ul,.faq ul{list-style:none;padding:0;margin:20px 0 28px}
 .compare li,.faq li{padding:10px 0 10px 25px;position:relative;border-bottom:1px solid #ffffff12;font-size:16px}
@@ -492,7 +492,7 @@ h2{font-size:25px}.worktitle h2,.boundary h3,.keys h3,.labnote h3{font-size:20px
 }
 @media(max-width:370px){.primary{font-size:13px;padding:12px}.actions{gap:10px}}
 
-/* Только окно «Новый профиль» — сохраняем остальные меню и обычные настройки. */
+/* Profile creation form. Existing demo controls are unchanged. */
 #panel[data-mode="create"]{width:min(362px,calc(100% - 26px));background:#111115;border-radius:13px}
 #panel[data-mode="create"] .panelTop{padding:0 2px 7px;border-bottom:1px solid #ffffff12}
 #profileForm.profileCreateForm{display:grid;gap:15px;padding:13px 9px 3px}
@@ -541,6 +541,72 @@ html[lang="en"] .theme>span,html[lang="en"] .route span{overflow-wrap:anywhere}
 @media(max-width:820px){.bar .tools{gap:12px}.bar .langSwitch{min-width:30px;min-height:30px}.bar .mini{white-space:nowrap}}
 @media(max-width:480px){.bar .tools{gap:8px}.bar .source svg{display:none}.bar .mini{padding:8px 10px}.bar .langSwitch{font-size:11px;min-width:28px;min-height:28px}.actions{flex-wrap:wrap}.bar .brand{gap:3px;white-space:nowrap}}
 @media(max-width:350px){.bar .tools{gap:6px}.bar .source .star{font-size:10px}.bar .mini{padding:8px}.bar .langSwitch{min-width:26px;min-height:26px}.bar .brand{font-size:20px}.bar .brand svg{width:32px}}
+
+
+/* Editorial finish: quieter typography, flat steel tones and genuine controls. */
+:root{--accent:#c0c6c9;--dim:#a6a8ab;--rule:#ffffff24}
+.hero{background:#090a0b}
+.silver{background:none;color:#c2c6c9}
+.light{background:#c0c6c9;box-shadow:none}
+.registration{display:none}
+.primary{border-radius:7px;box-shadow:none}
+.primary:hover{transform:none;background:#dadcde}
+.mini,.periods button{border-radius:5px}
+.bar .langSwitch{border-radius:4px;color:#ddd;min-width:30px}
+.bar .langSwitch:focus-visible{outline-color:#ddd}
+.bar .source{gap:7px}
+.bar .source span:first-of-type{display:inline}
+.bar .source svg{display:block}
+.tour:hover svg{transform:none}
+.tour svg{transition:none}
+.window{box-shadow:none}
+dialog{border-radius:10px;box-shadow:none}
+dialog::backdrop{background:#030305d6;backdrop-filter:none}
+.packages a:hover,.all{color:#d8dcde}
+.reader article{border-left:0;padding-left:0}
+.reader article .mono,.dataRows span{color:#c0c6c9}
+.topics button[aria-pressed=true]{border-color:#b9c0c5}
+.topics button[aria-pressed=true] svg{color:#d8dcde}
+.topics button{border-radius:3px}
+.route{color:#c5c9cc}
+.route span{background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:5px 2px}
+.cases,.facts{display:block;margin-top:18px;border-top:1px solid var(--line)}
+.cases>div,.cases>div+div,.cases>div:first-child,.cases>div:last-child{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.8fr) minmax(0,.8fr);align-items:baseline;gap:18px;padding:13px 0;border:0;border-bottom:1px solid var(--line)}
+.facts>div,.facts>div+div,.facts>div:first-child,.facts>div:last-child{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);align-items:baseline;gap:18px;padding:13px 0;border:0;border-bottom:1px solid var(--line)}
+.cases p,.facts p{margin:0}
+.cases button,.facts button,.docFoot button,.reader aside button{color:#e0e1e2}
+.cases button{margin:0;justify-self:start;text-decoration:underline;text-underline-offset:4px}
+.cases button:after{content:none}
+.cats button:hover canvas{transform:none}
+.cats button[aria-pressed=true] span:after{background:#c2c6ca;box-shadow:none}
+.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.gallery img{border-radius:3px;background:#1a1b1c;transition:none}
+.gallery button:hover img{transform:none}
+.gallery span{padding-top:7px}
+.gallery button:focus-visible{outline:2px solid #d5d9de;outline-offset:4px}
+.compare>div+div{border-color:#ffffff3b}
+.compare li,.faq li{padding-left:0}
+.compare li:before,.faq li:before{content:none}
+.bench i{height:5px;border-radius:0;background:#60666a;position:relative}
+.bench i:before{content:'';position:absolute;inset:0 auto 0 0;width:77.78%;background:#c0c6c9}
+.bench div+div i{background:#c0c6c9}
+.bench div+div i:before{content:none}
+.legalNote .faq p+p{margin-top:12px}
+.commands{padding:10px 0;border-block:1px solid var(--line);font-size:13px!important;line-height:1.75!important}
+.commands code{font:12px var(--mono);background:none;border:none;padding:0;color:#d4d7da;overflow-wrap:anywhere}
+.compare small a{display:inline;color:#d4d7da;text-decoration:underline;text-underline-offset:3px}
+footer{flex-wrap:wrap;column-gap:20px;row-gap:12px}
+@media(max-width:820px){
+  .cases>div,.cases>div+div,.cases>div:first-child,.cases>div:last-child,.facts>div,.facts>div+div,.facts>div:first-child,.facts>div:last-child{grid-template-columns:1fr;gap:6px;padding:11px 0}
+  .reader article{padding-left:0}
+  .gallery{gap:14px}
+}
+@media(max-width:480px){
+  .bar .source svg{display:none}.bar .source span:first-of-type{display:inline}
+  .bar .source{font-size:11px}.bar .langSwitch{min-width:26px}
+  .gallery{gap:12px}
+}
+@media(max-width:350px){.bar .source{font-size:10px}.bar .tools{gap:5px}}
 
 /* QA: prevent the demo aspect ratio from expanding its minimum width on small screens. */
 @media(max-width:1100px){
