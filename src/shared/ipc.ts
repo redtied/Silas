@@ -576,6 +576,7 @@ export const CH = {
   closeInfo: 'set:close',
   startPageInfo: 'set:open-start',
   stateInfo: 'set:state',
+  settingsStateSubscribed: 'set:subscribed', // trusted overlay -> main: recipient has installed its state listener
   closeRequestInfo: 'set:close-request',
   startSettings: 'start:settings',
   startSettingsSet: 'start:settings-set',

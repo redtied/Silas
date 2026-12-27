@@ -1,10 +1,11 @@
-import { INTERNAL_PAGE_ARG, isTrustedStartURL } from './internal-page'
+import { INTERNAL_PAGE_ARG, isTrustedStartURL, isTrustedStartSender } from './internal-page'
 // The settings window is a transparent overlay over the tab, built like the profile menu (menu.ts): a separate WebContentsView
 // over the whole window area, the backdrop catches a click outside the panel; on close the view is REMOVED (removeChildView), not hidden with
 // css: a hidden view would keep stealing clicks from the page. The section and profile come as state over IPC, not as a
 // hash in the address: parsing the hash was the source of a bug with a silent fallback to the general settings.
 // The class is called SettingsWindow, not Settings: the name Settings is already taken by the settings.json storage (settings.ts).
-import { WebContentsView, type BaseWindow, type IpcMainEvent } from 'electron'
+import { app, WebContentsView, type BaseWindow, type IpcMainEvent } from 'electron'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH, type SettingsState } from '../shared/ipc'
@@ -21,6 +22,7 @@ export type Page = 'settings.html' | 'profile.html' | 'welcome.html' | 'manager.
 export class SettingsWindow {
   private view: WebContentsView | null = null
   private ready = false
+  private documentLoaded = false
   private isOpen = false
   private state: SettingsState = { profileNumber: null, section: 'account' }
   onContext: ((wc: Electron.WebContents, p: Electron.ContextMenuParams) => void) | null = null // right click in our field -> our menu (context-menu.ts)
@@ -37,6 +39,13 @@ export class SettingsWindow {
     // not at the start of settings, where they would then have to look for what they need themselves
     else if (page === 'settings.html') onWindowIpc(win, CH.openAppInfo, (e, section: unknown) => {
       if (fromOurs2(e)) this.tabList.openSettings(typeof section === 'string' && /^[a-z]{2,20}$/.test(section) ? section : undefined)
+    })
+    // The layer must explicitly subscribe before main sends its first state.
+    // Loading a local HTML file does not establish that the receiver is listening.
+    onWindowIpc(win, CH.settingsStateSubscribed, (e) => {
+      if (!this.ownItem(e.sender) || !isTrustedStartSender(e, [this.page]) || this.ready) return
+      this.ready = true
+      if (this.isOpen) this.sendState()
     })
     onWindowIpc(win, CH.closeInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) this.close() })
     onWindowIpc(win, CH.startPageInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) { this.close(); this.tabList.openStart('') } })
@@ -59,7 +68,7 @@ export class SettingsWindow {
     // a foreign link, a typo in the code) would be an overlay with a site instead of settings, and with our preload at that.
     v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.on('did-finish-load', () => { if (this.view !== v) return; this.ready = true; if (this.isOpen) this.sendState() })
+    v.webContents.on('did-finish-load', () => { if (this.view === v) this.documentLoaded = true })
     // Esc is decided by the page: with an unsaved draft it must not be closed silently. If the page is not loaded we close ourselves.
     v.webContents.on('before-input-event', (e, i) => {
       if (i.type === 'keyDown' && i.key === 'Escape') {
@@ -77,9 +86,12 @@ export class SettingsWindow {
   private layerFailure(destroy: boolean): void {
     if (!this.view) return
     const previous = this.isOpen
+    if (this.page === "welcome.html") {
+      try { appendFileSync(join(app.getPath("userData"), "diag.log"), `welcome view: documentLoaded=${this.documentLoaded}, receiverReady=${this.ready}\n`) } catch { /* diagnostic only */ }
+    }
     this.isOpen = false
     removeLayer(this.win, this.view, destroy)
-    if (destroy) { this.view = null; this.ready = false; this.watchdog = null }
+    if (destroy) { this.view = null; this.ready = false; this.documentLoaded = false; this.watchdog = null }
     if (!previous) return
     this.tabList.focus()
     this.tabList.onLayerFailure?.(this.page.replace('.html', ''))
@@ -89,7 +101,11 @@ export class SettingsWindow {
   open(ss: SettingsState): void {
     for (const oo of this.tabList.overlays) if (oo !== this) oo.close() // app settings and the profile panel do not hang together
     this.state = ss
-    this.view ??= this.createView()
+    if (!this.view) {
+      this.documentLoaded = false
+      this.ready = false
+      this.view = this.createView()
+    }
     if (!this.isOpen) {
       this.isOpen = true
       this.win.contentView.addChildView(this.view) // last = on top of the tab
@@ -107,7 +123,7 @@ export class SettingsWindow {
     // The accepted sign-in screen is not a reusable settings draft. Keeping its
     // renderer hidden for the whole session costs memory on every fresh launch.
     if (this.page === 'welcome.html') {
-      const v = this.view; this.view = null; this.ready = false; this.watchdog = null
+      const v = this.view; this.view = null; this.ready = false; this.documentLoaded = false; this.watchdog = null
       destroyWindowView(this.win, v)
     } else this.win.contentView.removeChildView(this.view)
     this.tabList.focus()

@@ -179,7 +179,11 @@ if (onInternalPage(START_PAGES.filter(name => name !== 'error.html'))) {
     pinRemoveCall: (old) => ipcRenderer.invoke(CH.pinRemove, old),
     importTextCall: (text) => ipcRenderer.invoke(CH.importText, text),
     importCreateCall: (indices) => ipcRenderer.invoke(CH.importCreate, indices),
-    onSettingsState: (cb) => { ipcRenderer.on(CH.stateInfo, (_e, ss) => cb(ss)) },
+    onSettingsState: (cb) => {
+      ipcRenderer.on(CH.stateInfo, (_e, ss) => cb(ss))
+      // Acknowledge only after installing the listener; main may now deliver initial state.
+      ipcRenderer.send(CH.settingsStateSubscribed)
+    },
     onCloseRequest: (cb) => { ipcRenderer.on(CH.closeRequestInfo, () => cb()) },
     layerReady: () => ipcRenderer.send(CH.layerReady),
     layerFailed: (text) => ipcRenderer.send(CH.layerFailed, String(text).slice(0, 300)),
