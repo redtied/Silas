@@ -43,7 +43,10 @@ export class SettingsWindow {
     // The layer must explicitly subscribe before main sends its first state.
     // Loading a local HTML file does not establish that the receiver is listening.
     onWindowIpc(win, CH.settingsStateSubscribed, (e) => {
-      if (!this.ownItem(e.sender) || !isTrustedStartSender(e, [this.page]) || this.ready) return
+      if (!this.ownItem(e.sender)) return
+      const trusted = isTrustedStartSender(e, [this.page])
+      if (this.page === 'welcome.html') this.welcomeDiagnostic(trusted ? 'subscription-trusted' : 'subscription-rejected')
+      if (!trusted || this.ready) return
       this.ready = true
       if (this.isOpen) this.sendState()
     })
@@ -58,6 +61,10 @@ export class SettingsWindow {
     onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.isOpen = false; destroyWindowView(win, v) })
   }
 
+  private welcomeDiagnostic(category: string): void {
+    try { appendFileSync(join(app.getPath('userData'), 'diag.log'), 'welcome diagnostic: ' + category + '\n') } catch { /* diagnostic only */ }
+  }
+
   private ownItem(wc: Electron.WebContents): boolean { return !!this.view && wc === this.view.webContents }
 
   private createView(): WebContentsView {
@@ -68,7 +75,27 @@ export class SettingsWindow {
     // a foreign link, a typo in the code) would be an overlay with a site instead of settings, and with our preload at that.
     v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.on('did-finish-load', () => { if (this.view === v) this.documentLoaded = true })
+    // Diagnostic for a failed local first-run renderer: fixed capability flags only.
+    // Never collect account state, numbers, page text, URLs, or arbitrary error messages.
+    if (this.page === 'welcome.html') {
+      v.webContents.on('preload-error', () => this.welcomeDiagnostic('preload-error'))
+      v.webContents.on('console-message', (details) => {
+        if (details.level === 'error') {
+          const message = details.message
+          const kind = message.includes('ReferenceError') ? 'reference-error' : message.includes('SyntaxError') ? 'syntax-error' : message.includes('TypeError') ? 'type-error' : message.includes('ERR_FILE_NOT_FOUND') ? 'file-missing' : message.includes('Content Security Policy') ? 'csp-error' : 'other-console-error'
+          this.welcomeDiagnostic(kind)
+        }
+      })
+    }
+    v.webContents.on('did-finish-load', () => {
+      if (this.view !== v) return
+      this.documentLoaded = true
+      if (this.page !== 'welcome.html' || !isTrustedStartURL(v.webContents.getURL())) return
+      void v.webContents.executeJavaScript('[() => typeof window.silasStart === "object", () => typeof bridge === "object", () => typeof $ === "function", () => typeof overlay === "function", () => typeof S === "object", () => typeof O === "object"].map(check => { try { return check() } catch { return false } })')
+        .then((flags: unknown) => {
+          if (Array.isArray(flags) && flags.length === 6 && flags.every(x => typeof x === 'boolean')) this.welcomeDiagnostic('flags=' + flags.map(x => x ? '1' : '0').join(''))
+        }).catch(() => this.welcomeDiagnostic('probe-failed'))
+    })
     // Esc is decided by the page: with an unsaved draft it must not be closed silently. If the page is not loaded we close ourselves.
     v.webContents.on('before-input-event', (e, i) => {
       if (i.type === 'keyDown' && i.key === 'Escape') {
