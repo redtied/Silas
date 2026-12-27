@@ -5,6 +5,7 @@
 // event: we show what relates to the click spot, not everything. The action is run by main on the WebContents where the click happened.
 import { WebContentsView, clipboard, dialog, type BaseWindow, type WebContents, type ContextMenuParams } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { tr } from '../shared/i18n'
 import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import { CH, type ContextItem, type ContextState } from '../shared/ipc'
@@ -65,7 +66,7 @@ export class ContextMenu {
     v.webContents.on('did-finish-load', () => { this.ready = true; if (this.isOpen) this.send() })
     v.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); this.close() } })
     this.watchdog = new Watchdog(v.webContents, 'ctx', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/ctx.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/ctx.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
 

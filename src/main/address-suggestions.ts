@@ -8,6 +8,7 @@ import { INTERNAL_PAGE_ARG } from './internal-page'
 // the person is going to a site, not searching.
 import { WebContentsView, ipcMain, type BaseWindow, type WebContents, type Session } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH } from '../shared/ipc'
 import { requestTips } from './search-suggestions'
 import type { Settings } from './settings'
@@ -108,7 +109,7 @@ export class AddressTips {
     const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
     v.webContents.on('will-navigate', (e) => e.preventDefault())
-    v.webContents.loadFile(join(__dirname, '../startpage/address-tips.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/address-tips.html')).href).catch(() => {})
     return v
   }
 

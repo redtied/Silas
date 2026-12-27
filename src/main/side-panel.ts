@@ -21,6 +21,7 @@ import { INTERNAL_PAGE_ARG, isTrustedStartURL } from './internal-page'
 // chrome-extension://... in the profile partition.
 import { WebContentsView, session, type BaseWindow, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type PanelTab, type ExtensionPanelState } from '../shared/ipc'
 import { barrierWord } from './extension-trouble'
 import type { Tabs } from './tabs'
@@ -229,7 +230,7 @@ export class SidePanel {
     v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('did-finish-load', () => this.sendState())
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.loadFile(join(__dirname, '../startpage/ext.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/ext.html')).href).catch(() => {})
     return v
   }
 
@@ -247,7 +248,7 @@ export class SidePanel {
     v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) this.tabList.create(url); return { action: 'deny' } })
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.loadFile(join(__dirname, '../startpage/' + file)).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/' + file)).href).catch(() => {})
     return v
   }
 

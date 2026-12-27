@@ -5,6 +5,7 @@
 import { app, BaseWindow, WebContentsView, screen, session, webContents, type WebContents } from 'electron'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type ProfileInput } from '../shared/ipc'
 import { tr } from '../shared/i18n'
 import { HEADER_HEIGHT, PLATE_HEIGHT, TAB_ROW_HEIGHT, MAC_TABS_HEIGHT } from '../shared/tokens'
@@ -202,7 +203,7 @@ export class SilasWindow {
     for (const ev of ['focus', 'blur', 'minimize', 'restore', 'show', 'hide'] as const) this.win.on(ev as 'focus', () => windows.reportActivity())
     // Closing is asynchronous: tabs must be taken down with scroll. So we cancel the first 'close' and destroy the window ourselves when everything is saved
     this.win.on('close', (e) => { if (this.closing) return; e.preventDefault(); void windows.closeWindow(this) })
-    void this.ui.webContents.loadFile(join(__dirname, '../renderer/index.html')).then(() => {
+    void this.ui.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/index.html')).href).then(() => {
       // Without a profile (a normal launch): one neutral start page, no partitions, no proxies, no network. With a profile (a new window) its tabs.
       if (this.tabList.activeProfileId() === NO_PROFILE) this.tabList.create()
       // The moved-out tab: exactly it alone, at its own address and with its own scroll. The profile's other tabs stayed in the

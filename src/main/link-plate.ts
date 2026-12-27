@@ -11,6 +11,7 @@
 // the plate is, it moves to the right corner (as in Chrome), so as not to cover the link the user is aiming at.
 import { WebContentsView, screen, type BaseWindow, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type PlateText } from '../shared/ipc'
 import type { Tabs } from './tabs'
 import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
@@ -58,7 +59,7 @@ export class AddressPlate {
       removeLayer(this.win, this.view, destroy)
       if (destroy) { this.view = null; this.ready = false; this.watchdog = null }
     })
-    v.webContents.loadFile(join(__dirname, '../renderer/plate.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/plate.html')).href).catch(() => {})
     return v
   }
 

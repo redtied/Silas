@@ -317,7 +317,7 @@ export class AiPanel {
     if (this.tabList.profileForPanel() <= 0) return null // without a profile the agent has nothing to browse with and nothing to answer for the network
     const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.webContents.on('will-navigate', (e) => e.preventDefault())
-    v.webContents.loadFile(join(__dirname, '../startpage/agent.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/agent.html')).href).catch(() => {})
     return v
   }
 
@@ -358,7 +358,7 @@ export class AiPanel {
     v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('did-finish-load', () => this.sendState())
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.loadFile(join(__dirname, '../startpage/ai.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/ai.html')).href).catch(() => {})
     return v
   }
   onContext: ((wc: Electron.WebContents, p: Electron.ContextMenuParams) => void) | null = null

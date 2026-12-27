@@ -5,6 +5,7 @@
 // is REMOVED via removeChildView, not hidden with css: a hidden view would keep intercepting clicks on the page.
 import { WebContentsView, type BaseWindow } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type MenuAction } from '../shared/ipc'
 import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import type { Profiles } from './profiles'
@@ -40,7 +41,7 @@ export class Menu {
     // Esc while focus is in the menu (the menu page also listens, but this is more reliable with a page not yet loaded)
     v.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); this.close() } })
     this.watchdog = new Watchdog(v.webContents, 'menu', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/menu.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/menu.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
 

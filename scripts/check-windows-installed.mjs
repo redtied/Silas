@@ -90,7 +90,19 @@ try{
  let signedIn=false
  for(let i=0;i<80;i++){if(existsSync(join(data,'account.bin'))&&!(await list()).some(t=>/startpage\/welcome\.html/.test(t.url))){signedIn=true;break}await sleep(250)}
  assert.equal(signedIn,true,'Synthetic account was not persisted or welcome did not close')
- await sleep(2500);await ev(h,"window.silas.createProfile('Installed QA','privacy')")
+ // Wait for the actual profile change, not merely a still-visible neutral start page.
+ await ev(h,'window.silas.onState(s=>window.qaActiveProfile=s.activeProfileId)')
+ await ev(h,"window.silas.createProfile('Installed QA','privacy')")
+ let profileCreated=false
+ for(let i=0;i<80;i++){
+   const active=await ev(h,'window.qaActiveProfile')
+   if(Number.isInteger(active)&&active>0&&existsSync(join(data,'profiles.json'))){
+     try{const rows=JSON.parse(readFileSync(join(data,'profiles.json'),'utf8'));if(rows.some(p=>p.name==='Installed QA'&&p.id===active)){profileCreated=true;break}}catch{}
+   }
+   await sleep(250)
+ }
+ assert.equal(profileCreated,true,'Profile creation or selection did not reach the active synthetic profile')
+ console.log('PASS synthetic profile created and selected')
  await target(t=>t.url.includes('/startpage/index.html'),"document.visibilityState==='visible'&&document.readyState==='complete'",45)
  await ev(h,'window.silas.navigate('+JSON.stringify(address)+')')
  const fixture=await target(t=>t.url===address,"document.title==='Installed QA fixture'",35)

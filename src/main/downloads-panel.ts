@@ -2,6 +2,7 @@
 // on close. Shows the downloads of this window's ACTIVE profile. Opened by a header button, Ctrl+J, and by itself when a new download starts.
 import { WebContentsView, ipcMain, type BaseWindow, type WebContents, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type DownloadAction, type DownloadsState, type DownloadScope } from '../shared/ipc'
 import type { Tabs } from './tabs'
 import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
@@ -37,7 +38,7 @@ export class DownloadsPanel {
     v.webContents.on('did-finish-load', () => { this.ready = true; if (this.isOpen) this.send() })
     v.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); this.close(true) } })
     this.watchdog = new Watchdog(v.webContents, 'downloads', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/dl.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/dl.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
   // The panel page did not draw (main/layer.ts): we remove the whole-window layer at once, otherwise it invisibly eats mouse and keyboard

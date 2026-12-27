@@ -5,6 +5,7 @@
 // Chromium draws the highlight of matches: it sets the color, we do not recolor it. We insert no highlight of our own into the site DOM.
 import { WebContentsView, type BaseWindow, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import { CH, type SearchEvent, type SearchState } from '../shared/ipc'
 import type { Tabs } from './tabs'
@@ -64,7 +65,7 @@ export class FindInPage {
     v.setBackgroundColor('#00000000') // otherwise the view would fill the page under it with black
     v.webContents.on('did-finish-load', () => { this.ready = true; if (this.shown) this.send(this.focusAfterLoad); this.focusAfterLoad = false })
     this.watchdog = new Watchdog(v.webContents, 'find', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/find.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/find.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
 

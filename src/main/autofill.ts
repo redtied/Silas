@@ -14,6 +14,7 @@ import { INTERNAL_PAGE_ARG } from './internal-page'
 //  - the host is taken from the sender frame's address, not from what the page sent.
 import { WebContentsView, type BaseWindow, type WebContents, type WebFrameMain } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { CH } from '../shared/ipc'
 import { tr } from '../shared/i18n'
@@ -112,7 +113,7 @@ export class Autofill {
     const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
     v.webContents.on('will-navigate', (e) => e.preventDefault())
-    v.webContents.loadFile(join(__dirname, '../startpage/autofill.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/autofill.html')).href).catch(() => {})
     return v
   }
 
