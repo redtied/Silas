@@ -79,19 +79,32 @@ results.baseline={http:thirdPartyHttp,...await ev(embedded,"window.qa")};
 assert.equal(results.baseline.http,true);assert.equal(results.baseline.cookie,true);assert.equal(results.baseline.storage,false);
 console.log('PASS ordinary Privacy baseline retains functionality; cross-site cookie observed');
 async function toggleOption(key,enable){
-  const labelKey=key==='strictIsolation'?'sprof.strictIsolationToggle':'sprof.sharedWorkerToggle';
+  const strict=key==='strictIsolation';
+  assert(strict||key==='blockSharedWorker','unknown QA option');
+  const matchesToggle=strict
+    ? "[...document.querySelectorAll('.row')].some(r=>r.innerText.includes(tr('sprof.strictIsolationToggle'))&&r.querySelector('button.toggle'))"
+    : "[...document.querySelectorAll('.row')].some(r=>r.innerText.includes(tr('sprof.sharedWorkerToggle'))&&r.querySelector('button.toggle'))";
+  const readToggle=strict
+    ? "[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr('sprof.strictIsolationToggle'))&&r.querySelector('button.toggle')).querySelector('button.toggle').getAttribute('aria-pressed')==='true'"
+    : "[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr('sprof.sharedWorkerToggle'))&&r.querySelector('button.toggle')).querySelector('button.toggle').getAttribute('aria-pressed')==='true'";
+  const clickToggle=strict
+    ? "[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr('sprof.strictIsolationToggle'))&&r.querySelector('button.toggle')).querySelector('button.toggle').click()"
+    : "[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr('sprof.sharedWorkerToggle'))&&r.querySelector('button.toggle')).querySelector('button.toggle').click()";
+  const readSetting=strict
+    ? "(async()=>{const v=await window.silasStart.profiles();const data=await window.silasStart.profile(v.activeId);return data?.profile?.strictIsolation===true})()"
+    : "(async()=>{const v=await window.silasStart.profiles();const data=await window.silasStart.profile(v.activeId);return data?.profile?.blockSharedWorker===true})()";
   await ev(h,"window.silas.newTab()");
   const old=await target(t=>t.url.includes('/startpage/index.html'),"document.visibilityState==='visible' && document.readyState==='complete' && typeof window.silasStart?.profileSettings==='function'",35);
   await ev(old,"(async()=>{const v=await window.silasStart.profiles();window.silasStart.profileSettings(v.activeId)})()");
   const editor=await target(t=>t.url.includes('/startpage/profile.html'),"document.readyState==='complete' && typeof S!=='undefined' && !!S.draft",30);
   await ev(editor,"document.querySelector('[data-r=fingerprint]').click()");
-  const ready=await target(t=>t.id===editor.id,`[...document.querySelectorAll('.row')].some(r=>r.innerText.includes(tr(${JSON.stringify(labelKey)}))&&r.querySelector('button.toggle'))`,30);
-  const oldToggle=await ev(ready,`[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr(${JSON.stringify(labelKey)}))&&r.querySelector('button.toggle')).querySelector('button.toggle').getAttribute('aria-pressed')==='true'`);
+  const ready=await target(t=>t.id===editor.id,matchesToggle,30);
+  const oldToggle=await ev(ready,readToggle);
   assert.equal(oldToggle,!enable);
-  await ev(ready,`[...document.querySelectorAll('.row')].find(r=>r.innerText.includes(tr(${JSON.stringify(labelKey)}))&&r.querySelector('button.toggle')).querySelector('button.toggle').click()`);
+  await ev(ready,clickToggle);
   await ev(ready,"document.querySelector('#right button.main').click()");
   const fresh=await target(t=>t.id!==old.id&&t.url.includes('/startpage/index.html'),"document.visibilityState==='visible' && document.readyState==='complete'",50);
-  const actual=await ev(fresh,`(async()=>{const v=await window.silasStart.profiles();const data=await window.silasStart.profile(v.activeId);return data?.profile?.[${JSON.stringify(key)}]===true})()`);
+  const actual=await ev(fresh,readSetting);
   assert.equal(actual,enable);
   await sleep(350);
   try{const open=(await list()).find(t=>t.id===ready.id);if(open)await ev(open,"O.closeSmoothly()")}catch{}

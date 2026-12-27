@@ -57,7 +57,28 @@ await ev(h,"window.silas.newTab()");const start=await target(t=>t.url.includes('
 await ev(start,"(async()=>{const v=await window.silasStart.profiles();window.silasStart.profileSettings(v.activeId)})()");
 const editor=await target(t=>t.url.includes('/startpage/profile.html'),"document.readyState==='complete' && typeof S!=='undefined' && !!S.draft",30);
 const fields={proxy:{type:'socks5',host:'127.0.0.1',port:shimPort,login:credentials.login},proxyPassword:credentials.password,syncZone:false,geoByCountry:false,syncLanguage:false,hideWebrtc:false};
-const accepted=await ev(editor,`(async()=>{Object.assign(S.draft,${JSON.stringify(fields)});return Boolean(await save())})()`);assert.equal(accepted,true,'synthetic profile save failed');
+// Pass credential data as structured arguments, never interpolate it into source text or error logs.
+async function saveProxyFixture(target, values){
+ const ws=new WebSocket(target.webSocketDebuggerUrl);
+ try{return await new Promise((ok,no)=>{
+  const finish=(error,result)=>{clearTimeout(timer);ws.onmessage=null;error?no(Error(error)):ok(result)};
+  const timer=setTimeout(()=>finish('Synthetic profile save timed out'),30000);
+  ws.onerror=()=>finish('Synthetic profile save transport failed');
+  ws.onopen=()=>ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:'globalThis'}}));
+  ws.onmessage=m=>{
+   let x;try{x=JSON.parse(m.data)}catch{return finish('Invalid QA response')}
+   if(x.id===1){
+    const objectId=x.result?.result?.objectId;
+    if(x.error||x.result?.exceptionDetails||!objectId)return finish('Synthetic profile context unavailable');
+    ws.send(JSON.stringify({id:2,method:'Runtime.callFunctionOn',params:{objectId,functionDeclaration:'async function(values){Object.assign(S.draft,values);return Boolean(await save())}',arguments:[{value:values}],returnByValue:true,awaitPromise:true}}));
+   }else if(x.id===2){
+    if(x.error||x.result?.exceptionDetails)return finish('Synthetic profile save failed');
+    finish(null,x.result?.result?.value);
+   }
+  };
+ })}finally{ws.close()}
+}
+const accepted=await saveProxyFixture(editor,fields);assert.equal(accepted,true,'synthetic profile save failed');
 credentials.password='';credentials.login='';
 await target(t=>t.id!==start.id&&t.url.includes('/startpage/index.html'),"document.visibilityState==='visible' && document.readyState==='complete'",45);try{const current=(await list()).find(t=>t.id===editor.id);if(current)await ev(current,'O.closeSmoothly()')}catch{}
 async function probeFamily(host,family){

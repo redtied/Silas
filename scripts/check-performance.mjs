@@ -37,7 +37,7 @@ const server=http.createServer((q,r)=>{
  const n=q.url.match(/^\/page\/(\d{1,3})$/)?.[1];if(!n){r.writeHead(404).end();return}
  visits.set(n,(visits.get(n)||0)+1)
  r.setHeader('content-type','text/html');r.setHeader('Cache-Control','no-store')
- r.end(`<!doctype html><meta charset=utf-8><title>Silas performance fixture ${n}</title><style>body{font:16px sans-serif}p{height:20px}</style><main></main><script>window.qaBuffer=new Uint8Array(4*1024*1024);for(let i=0;i<qaBuffer.length;i+=4096)qaBuffer[i]=i%255;const frag=document.createDocumentFragment();for(let i=0;i<200;i++){const p=document.createElement('p');p.textContent='Synthetic test row '+i;frag.append(p)}document.querySelector('main').append(frag);window.qaReady=true;window.qaTicks=0;setInterval(()=>{let a=0;for(let i=0;i<2500;i++)a+=i;window.qaTicks++;window.qaLast=a},250);</script>`)
+ r.end(`<!doctype html><meta charset=utf-8><title>Silas performance fixture</title><style>body{font:16px sans-serif}p{height:20px}</style><main></main><script>window.qaBuffer=new Uint8Array(4*1024*1024);for(let i=0;i<qaBuffer.length;i+=4096)qaBuffer[i]=i%255;const frag=document.createDocumentFragment();for(let i=0;i<200;i++){const p=document.createElement('p');p.textContent='Synthetic test row '+i;frag.append(p)}document.querySelector('main').append(frag);window.qaReady=true;window.qaTicks=0;setInterval(()=>{let a=0;for(let i=0;i<2500;i++)a+=i;window.qaTicks++;window.qaLast=a},250);</script>`)
 })
 server.on('connection',s=>{sockets.add(s);s.on('close',()=>sockets.delete(s))})
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const lp=server.address().port

@@ -14,7 +14,7 @@ const server=createServer((q,r)=>{
  if(q.url?.startsWith('/shared.js')){sharedRequests++;r.setHeader('content-type','application/javascript');r.end('onconnect=e=>{e.ports[0].postMessage("shared-ok")}');return}
  if(q.url==='/dedicated.js'){r.setHeader('content-type','application/javascript');r.end('postMessage({ok:true,nestedShared:typeof SharedWorker})');return}
  if(q.url==='/worker.js'){r.setHeader('content-type','application/javascript');r.end('self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("message",e=>e.source.postMessage({sw:true,nestedShared:typeof SharedWorker}))');return}
- r.setHeader('content-type','text/html');r.end('<title>QA</title><iframe src="/frame-child"></iframe>'.replace(/<iframe[^>]+><\/iframe>/,q.url==='/frame-child'?'':'<iframe src="/frame-child"></iframe>'))
+ r.setHeader('content-type','text/html');r.end(q.url==='/frame-child'?'<title>QA</title>':'<title>QA</title><iframe src="/frame-child"></iframe>')
 })
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms))
 async function probe(win:BrowserWindow,shared:boolean){
