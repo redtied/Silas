@@ -40,6 +40,7 @@ async function run(label,exe,args=[]){
    for(const t of await targets())if(pattern.test(t.url))try{if(await evaluate(t,condition))return t}catch{}
    await sleep(800)
   }
+  const observed=await targets(); console.error(label+' startup diagnostics: protection marker='+existsSync(join(data,'.silas-cookie-encryption-v1'))+', devtools targets='+observed.length+', child exited='+exited)
   throw Error('Browser UI did not load: '+label+' '+pattern)
  }
  try{

@@ -46,7 +46,15 @@ async function command(t,method,params={}){
  })}finally{ws.close()}
 }
 async function ev(t,expression){const r=await command(t,'Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});return r?.result?.value}
-async function target(pred,ready,seconds=50){const end=Date.now()+seconds*1000;while(Date.now()<end){if(blocked||exited)throw Error('Portable exited or RAM guard stopped it');for(const t of await list())if(pred(t)){try{if(!ready||await ev(t,ready))return t}catch{}}await sleep(400)}throw Error('Requested QA target unavailable: '+(await list()).map(t=>t.url===address?'fixture':t.url.includes('welcome.html')?'welcome':t.url.includes('/renderer/')?'renderer':t.url.includes('/startpage/')?'startpage':t.type).join(','))}
+async function target(pred,ready,seconds=50){const end=Date.now()+seconds*1000;while(Date.now()<end){if(blocked||exited)throw Error('Portable exited or RAM guard stopped it');for(const t of await list())if(pred(t)){try{if(!ready||await ev(t,ready))return t}catch{}}await sleep(400)}const observed=await list(); const summary=[];
+for(const t of observed){
+ const page=t.url===address?'fixture':t.url.match(/(renderer|startpage)\/([a-z0-9_-]+\.html)(?:[?#]|$)/i)?.[0]??t.type;
+ let state='CDP evaluation unavailable';
+ try{state=await ev(t,"({ready:document.readyState,header:typeof window.silas,start:typeof window.silasStart})")}catch{}
+ summary.push({page,state});
+}
+console.error('Portable startup diagnostics: protection marker='+existsSync(join(data,'.silas-cookie-encryption-v1'))+', targets='+JSON.stringify(summary));
+throw Error('Requested QA target unavailable: '+ready)}
 async function close(){
  if(!proc)return
  try{const t=await(await fetch(endpoint+'/json/version',{signal:AbortSignal.timeout(2000)})).json();await command(t,'Browser.close')}catch{}

@@ -3,7 +3,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/v1.0.2-privacy-ci']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
           fail-on-severity: high
 
   wireproxy:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/release/v1.0.2-privacy-ci')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -78,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/release/v1.0.2-privacy-ci')
     needs: [test, wireproxy]
     strategy:
       fail-fast: false
@@ -105,7 +105,7 @@ jobs:
         run: chmod +x vendor/wireproxy-x64 vendor/wireproxy-arm64
       - run: node scripts/vendor-wireproxy.mjs --verify-only
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zsync binutils xvfb xauth
+        run: sudo apt-get update && sudo apt-get install -y zsync binutils xvfb xauth dbus-x11 gnome-keyring libsecret-tools
       # The tail of the build log goes into a public annotation when the build fails: the full log needs a sign-in to GitHub, and the cause must be visible to everyone.
       - shell: bash
         run: |
@@ -147,7 +147,20 @@ jobs:
           node scripts/check-packaged-content.mjs "$scratch/squashfs-root" dist vendor
           node scripts/check-packaged-content.mjs "$scratch/deb/opt/Silas" dist vendor
           sudo apt-get install -y "./release/Silas-$version-linux-amd64.deb"
-          SILAS_DEB_INSTALLED=1 xvfb-run -a node scripts/check-linux-smoke.mjs
+          # Real, disposable Secret Service for the native encrypted-cookie startup gate.
+          export XDG_DATA_HOME="$scratch/keyring-data" XDG_RUNTIME_DIR="$scratch/runtime" XDG_CURRENT_DESKTOP=GNOME
+          mkdir -m 700 -p "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+          SILAS_DEB_INSTALLED=1 xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
+            umask 077
+            unset GNOME_KEYRING_CONTROL
+            pw="$(node -p "require(\"node:crypto\").randomBytes(32).toString(\"hex\")")"
+            printf "%s" "$pw" | timeout 20s gnome-keyring-daemon --daemonize --unlock --components=secrets >/dev/null
+            unset pw
+            printf "%s" "silas-synthetic-marker" | timeout 20s secret-tool store --label="Silas CI keyring fixture" application silas-ci purpose smoke
+            test "$(timeout 20s secret-tool lookup application silas-ci purpose smoke)" = "silas-synthetic-marker"
+            echo "PASS: isolated Secret Service round-trip"
+            node scripts/check-linux-smoke.mjs
+          '
       - if: runner.os == 'macOS'
         run: bash scripts/check-mac-images.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -157,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   mac-native-smoke:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/release/v1.0.2-privacy-ci')
     needs: package
     strategy:
       fail-fast: false
