@@ -70,6 +70,10 @@ export class SettingsWindow {
   private createView(): WebContentsView {
     // The same preload as the start page: it gives the window.silasStart bridge to pages of the startpage directory (no fingerprint here)
     const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
+    // Use the canonical file URL just as Tabs does for the start page. In a packaged
+    // app, loadFile and pathToFileURL may serialize Windows file paths differently.
+    // The existing exact trusted-root checks stay unchanged.
+    const expectedURL = new URL(this.page, PAGES_FOLDER).href
     v.setBackgroundColor('#00000000') // otherwise the view would fill the page under it with black
     // The overlay goes nowhere: it shows ONE page of its own. Any navigation away from it (a tampered page,
     // a foreign link, a typo in the code) would be an overlay with a site instead of settings, and with our preload at that.
@@ -90,7 +94,12 @@ export class SettingsWindow {
     v.webContents.on('did-finish-load', () => {
       if (this.view !== v) return
       this.documentLoaded = true
-      if (this.page !== 'welcome.html' || !isTrustedStartURL(v.webContents.getURL())) return
+      if (this.page !== 'welcome.html') return
+      const loaded = v.webContents.getURL()
+      const trusted = isTrustedStartURL(loaded)
+      this.welcomeDiagnostic(trusted ? 'load-trusted' : 'load-untrusted')
+      this.welcomeDiagnostic(loaded === expectedURL ? 'load-expected' : 'load-other')
+      if (!trusted || loaded !== expectedURL) return
       void v.webContents.executeJavaScript('[() => typeof window.silasStart === "object", () => typeof bridge === "object", () => typeof $ === "function", () => typeof overlay === "function", () => typeof S === "object", () => typeof O === "object"].map(check => { try { return check() } catch { return false } })')
         .then((flags: unknown) => {
           if (Array.isArray(flags) && flags.length === 6 && flags.every(x => typeof x === 'boolean')) this.welcomeDiagnostic('flags=' + flags.map(x => x ? '1' : '0').join(''))
@@ -104,8 +113,8 @@ export class SettingsWindow {
       }
     })
     this.watchdog = new Watchdog(v.webContents, this.page, (destroy) => this.layerFailure(destroy))
-    // loadFile rejects if the file is missing or the load was interrupted: did-fail-load already said so, here we just do not crash the process
-    v.webContents.loadFile(join(__dirname, '../startpage/' + this.page)).catch(() => {})
+    // A missing file or interrupted navigation is handled by did-fail-load/watchdog.
+    v.webContents.loadURL(expectedURL).catch(() => {})
     return v
   }
 

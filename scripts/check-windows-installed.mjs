@@ -67,7 +67,7 @@ for(const t of observed){
 }
 console.error('Installed startup diagnostics: protection marker='+existsSync(join(data,'.silas-cookie-encryption-v1'))+', targets='+JSON.stringify(summary));
 console.error('Synthetic account file present: '+existsSync(join(data,'account.bin')));
-if(existsSync(join(data,'diag.log'))){const fixed=readFileSync(join(data,'diag.log'),'utf8').split(/\r?\n/).filter(line=>/^(?:welcome startup: (?:readiness-timeout|load-failure|renderer-exited|unresponsive|page-reported-error)|welcome view: documentLoaded=(?:true|false), receiverReady=(?:true|false)|welcome diagnostic: (?:subscription-trusted|subscription-rejected|preload-error|reference-error|syntax-error|type-error|file-missing|csp-error|other-console-error|probe-failed|flags=[01]{6}))$/.test(line));console.error('Welcome watchdog: '+(fixed.join('; ')||'none'))}
+if(existsSync(join(data,'diag.log'))){const fixed=readFileSync(join(data,'diag.log'),'utf8').split(/\r?\n/).filter(line=>/^(?:welcome startup: (?:readiness-timeout|load-failure|renderer-exited|unresponsive|page-reported-error)|welcome view: documentLoaded=(?:true|false), receiverReady=(?:true|false)|welcome diagnostic: (?:subscription-trusted|subscription-rejected|load-trusted|load-untrusted|load-expected|load-other|preload-error|reference-error|syntax-error|type-error|file-missing|csp-error|other-console-error|probe-failed|flags=[01]{6}))$/.test(line));console.error('Welcome watchdog: '+(fixed.join('; ')||'none'))}
 throw Error('Requested QA target unavailable: '+ready)}
 async function close(){
  if(!proc)return
