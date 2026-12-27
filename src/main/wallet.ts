@@ -16,10 +16,8 @@
 // IT IS ENABLED PER PROFILE AND OFF BY DEFAULT. The presence of window.ethereum is a noticeable sign: by it a site understands
 // that the user has a wallet. Enabling that silently for all profiles is not allowed, it contradicts everything else in the
 // browser. Enabled for a profile: that profile's sites see the wallet; not enabled: they see nothing.
-import { app, net, type Session } from 'electron'
-import { renameLegacyKeys } from '../shared/legacy-keys'
-import { join } from 'node:path'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { net, type Session } from 'electron'
+import { WalletStore } from './wallet-store'
 import SignClient from '@walletconnect/sign-client'
 import qrcode from 'qrcode-generator'
 import { tr } from '../shared/i18n'
@@ -90,15 +88,66 @@ export class Wallet {
   private rising: Promise<SignClient | null> | null = null
   private links = new Map<number, Link2>()
   private pending = new Map<number, { link: string; cancel: () => void }>()
+  private linking = new Map<number, symbol>()
+  private retiring = 0
+  private relayClosing: Promise<void> | null = null
   private troubles = new Map<number, string>()
   /** The profile state changed: the panel will redraw. Supplied by index.ts. */
-  onChange: ((profile: number) => void) | null = null
+  onChange: ((profile: number, previousSites?: ReadonlySet<string>) => void) | null = null
+  allowed: (profile: number) => boolean = () => true
 
+  approvedOrigin(profile: number, origin: string): boolean { return this.allowed(profile) && !!this.links.get(profile)?.sites.has(origin) }
+
+  // The shared WalletConnect SDK relay is not routed by a Chromium partition.
+  // Invalidate profile-facing access AND retire its SDK session/ongoing pairing
+  // when protection is enabled; never initialize a new relay to do cleanup.
+  enforceRouting(): void {
+    for (const profile of this.linking.keys()) if (!this.allowed(profile)) this.linking.delete(profile)
+    for (const [profile, pending] of this.pending) if (!this.allowed(profile)) { pending.cancel(); this.onChange?.(profile) }
+    for (const [profile, link] of this.links) if (!this.allowed(profile)) {
+      this.links.delete(profile); this.onChange?.(profile, link.sites)
+      if (this.client) this.retireSession(this.client, link.theme)
+    }
+    if (this.client) this.closeIdleRelay(this.client)
+  }
+  private idle(): boolean { return !this.links.size && !this.pending.size && !this.linking.size && !this.retiring }
+  private closeIdleRelay(client: SignClient): void {
+    if (this.client !== client || !this.idle() || this.relayClosing || client.core.relayer.transportExplicitlyClosed) return
+    this.relayClosing = Promise.resolve().then(async () => {
+      if (this.client === client && this.idle()) await client.core.relayer.transportClose()
+    }).catch(() => {}).finally(() => { this.relayClosing = null })
+  }
+  private retireSession(client: SignClient, topic: string): void {
+    const reason = { code: 6000, message: 'profile routing changed' }
+    this.retiring++
+    void (async () => {
+      // Teardown an already connected relay session using the SDK's normal
+      // disconnect. Do not reconnect a closed relay just to send a notification.
+      if (client.core.relayer.connected) {
+        try { await client.disconnect({ topic, reason }); return } catch { /* local revocation below */ }
+      }
+      await client.session.delete(topic, reason).catch(() => {})
+      await client.core.crypto.deleteSymKey(topic).catch(() => {})
+    })().catch(() => {}).finally(() => { this.retiring--; this.closeIdleRelay(client) })
+  }
+  private retirePairing(client: SignClient, uri: string): void {
+    const topic = /^wc:([0-9a-f]{64})@2\?/i.exec(uri)?.[1]
+    if (!topic) { this.closeIdleRelay(client); return }
+    const reason = { code: 6000, message: 'profile routing changed' }
+    this.retiring++
+    void (async () => {
+      if (client.core.relayer.connected) {
+        try { await client.core.pairing.disconnect({ topic }); return } catch { /* local revocation below */ }
+      }
+      await client.pairing.delete(topic, reason).catch(() => {})
+      await client.core.crypto.deleteSymKey(topic).catch(() => {})
+    })().catch(() => {}).finally(() => { this.retiring--; this.closeIdleRelay(client) })
+  }
   configured(): boolean { return !!PROJECT_KEY }
 
   state(profile: number): WalletState {
-    const ss = this.links.get(profile)
-    const aw = this.pending.get(profile)
+    const ss = this.allowed(profile) ? this.links.get(profile) : undefined
+    const aw = this.allowed(profile) ? this.pending.get(profile) : undefined
     return {
       configured: this.configured(),
       linked: !!ss,
@@ -109,7 +158,7 @@ export class Wallet {
       qr: aw?.link ? matrix(aw.link) : [],
       waiting: !!aw,
       sites: ss ? [...ss.sites] : [],
-      trouble: this.troubles.get(profile) ?? '',
+      trouble: this.allowed(profile) ? this.troubles.get(profile) ?? '' : tr('wc.protectedProfile'),
     }
   }
 
@@ -121,13 +170,13 @@ export class Wallet {
   private async raise(): Promise<SignClient | null> {
     if (this.client) return this.client
     if (!PROJECT_KEY) return null
-    this.rising ??= SignClient.init({
+    this.rising ??= WalletStore.open().then(storage => SignClient.init({
       projectId: PROJECT_KEY,
       // The name and address are shown to the user ON THE PHONE when they confirm the connection. We must not lie here: they must
       // see that they are connecting exactly with their own browser.
       metadata: { name: 'Silas', description: 'Silas · private browser', url: 'https://github.com/', icons: [] },
-      storage: new LinksStorage(),
-    }).then((kk) => {
+      storage,
+    })).then((kk) => {
       this.client = kk
       // The wallet dropped from the phone side: the profile must see it, and not pretend the connection is alive
       kk.on('session_delete', ({ topic }) => this.forgetTopic(topic))
@@ -142,7 +191,7 @@ export class Wallet {
       })
       return kk
     }).catch((e) => {
-      console.error('[wallet] the client did not come up:', e instanceof Error ? e.message : e)
+      console.error('[wallet] client initialization failed')
       this.rising = null
       return null
     })
@@ -150,7 +199,7 @@ export class Wallet {
   }
 
   private forgetTopic(theme: string): void {
-    for (const [profile, ss] of this.links) if (ss.theme === theme) { this.links.delete(profile); this.onChange?.(profile) }
+    for (const [profile, ss] of this.links) if (ss.theme === theme) { this.links.delete(profile); this.onChange?.(profile, ss.sites) }
   }
 
   /**
@@ -158,12 +207,22 @@ export class Wallet {
    * It blocks nothing: the panel asks for the state and sees when the connection came up.
    */
   async link4(profile: number): Promise<{ link: string } | { error: string }> {
+    if (!this.allowed(profile)) return { error: tr('wc.protectedProfile') }
     if (!this.configured()) return { error: tr('wc.noProject') }
-    const kk = await this.raise()
-    if (!kk) return { error: tr('wc.noLink') }
     this.pending.get(profile)?.cancel()
+    const attempt = Symbol()
+    this.linking.set(profile, attempt)
+    const current = () => this.allowed(profile) && this.linking.get(profile) === attempt
+    const finish = () => { if (this.linking.get(profile) === attempt) this.linking.delete(profile) }
+    const kk = await this.raise()
+    if (!kk) { finish(); return { error: tr('wc.noLink') } }
+    if (!current()) { finish(); this.closeIdleRelay(kk); return { error: tr('wc.protectedProfile') } }
     this.troubles.delete(profile)
     try {
+      await this.relayClosing
+      if (!current()) { finish(); this.closeIdleRelay(kk); return { error: tr('wc.protectedProfile') } }
+      if (kk.core.relayer.transportExplicitlyClosed) await kk.core.relayer.transportOpen()
+      if (!current()) { finish(); this.closeIdleRelay(kk); return { error: tr('wc.protectedProfile') } }
       const { uri, approval } = await kk.connect({
         requiredNamespaces: {
           eip155: { methods: SESSION_METHODS, chains: ['eip155:1'], events: SESSION_EVENTS },
@@ -175,13 +234,28 @@ export class Wallet {
           solana: { methods: SOLANA_METHODS, chains: [SOL_CHAIN], events: [] },
         },
       })
-      if (!uri) return { error: tr('wc.noLink') }
+      if (!uri || !current()) {
+        finish()
+        if (uri) this.retirePairing(kk, uri)
+        // A proposal may have been accepted while the route was being changed.
+        // Retire that newly returned SDK session rather than silently keeping it.
+        void approval().then((sess) => this.retireSession(kk, sess.topic)).catch(() => {})
+        this.closeIdleRelay(kk)
+        return { error: tr(uri ? 'wc.protectedProfile' : 'wc.noLink') }
+      }
       let alive = true
-      this.pending.set(profile, { link: uri, cancel: () => { alive = false; this.pending.delete(profile) } })
+      const pending = { link: uri, cancel: () => {
+        if (!alive) return
+        alive = false; finish()
+        if (this.pending.get(profile) === pending) this.pending.delete(profile)
+        this.retirePairing(kk, uri)
+      } }
+      this.pending.set(profile, pending)
       // The panel must show the QR itself even when the connection was started not by the user with a button but by a site that asked for an account
       this.onChange?.(profile)
       void approval().then((sess) => {
-        if (!alive) return
+        if (!alive || !current()) { this.retireSession(kk, sess.topic); return }
+        finish()
         this.pending.delete(profile)
         const accounts2 = sess.namespaces.eip155?.accounts ?? []
         const first2 = String(accounts2[0] ?? '') // format eip155:1:0xabc...
@@ -191,13 +265,17 @@ export class Wallet {
         console.log('[wallet] profile', profile, 'linked:', (parts[2] ?? '').slice(0, 10) + '…')
         this.onChange?.(profile)
       }).catch((e) => {
-        if (!alive) return
+        if (!alive || !current()) return
+        finish()
         this.pending.delete(profile)
         this.troubles.set(profile, e instanceof Error ? e.message.slice(0, 160) : tr('wc.refused'))
         this.onChange?.(profile)
+        this.retirePairing(kk, uri)
       })
       return { link: uri }
     } catch (e) {
+      finish()
+      this.closeIdleRelay(kk)
       return { error: e instanceof Error ? e.message.slice(0, 160) : tr('wc.noLink') }
     }
   }
@@ -206,7 +284,7 @@ export class Wallet {
   selectNetwork(profile: number, networkId: string): boolean {
     const ss = this.links.get(profile)
     const target = toHex(networkId)
-    if (!ss || !EVM_NETWORKS[target]) return false
+    if (!this.allowed(profile) || !ss || !EVM_NETWORKS[target]) return false
     ss.networkId = target
     this.onChange?.(profile)
     return true
@@ -218,9 +296,10 @@ export class Wallet {
     const ss = this.links.get(profile)
     this.links.delete(profile)
     this.troubles.delete(profile)
-    this.onChange?.(profile)
+    this.onChange?.(profile, ss?.sites)
     if (!ss || !this.client) return
     try { await this.client.disconnect({ topic: ss.theme, reason: { code: 6000, message: 'user disconnected' } }) } catch { /* the session is already dead */ }
+    this.closeIdleRelay(this.client)
   }
 
   /** The profile was deleted or the browser is closing. We do not break the session on the phone: the user may come back. */
@@ -234,21 +313,30 @@ export class Wallet {
    * A page request (EIP-1193). Returns either a value or an error in the provider format: the page
    * must receive it AS AN ERROR, otherwise the site will wait for an answer forever.
    */
-  async request(profile: number, origin: string, method: string, par: unknown[], ses: Session): Promise<{ result: unknown } | { error: { code: number; message: string } }> {
+  async request(profile: number, origin: string, method: string, par: unknown[], ses: Session, authorize?: () => Promise<boolean>): Promise<{ result: unknown } | { error: { code: number; message: string } }> {
+    const error = (code: number, message: string) => ({ error: { code, message } })
+    if (!this.allowed(profile)) return error(4100, tr('wc.protectedProfile'))
+    try { if (!/^https?:$/.test(new URL(origin).protocol) || new URL(origin).origin !== origin) return error(4100, 'Invalid requesting origin') }
+    catch { return error(4100, 'Invalid requesting origin') }
     const ss = this.links.get(profile)
-    if (ss && origin) { ss.sites.add(origin); }
-
-    if (method.startsWith('sol_')) return this.solanaRequest(profile, ss, method, par, ses)
-    if (method === 'eth_accounts') return { result: ss ? [ss.address] : [] }
-    if (method === 'eth_chainId') return { result: ss?.networkId ?? '0x1' }
-    if (method === 'net_version') return { result: String(parseInt((ss?.networkId ?? '0x1').slice(2), 16)) }
-    if (method === 'eth_requestAccounts' || method === 'wallet_requestPermissions') {
-      if (ss) return { result: [ss.address] }
-      // No connection: the site gets an honest refusal, and the user gets the wallet panel opened with a QR. Silently waiting for the phone
-      // while the site hangs waiting is not allowed: it looks like "the button does not work".
-      this.onLinkRequest?.(profile)
-      return { error: { code: 4100, message: 'Wallet is not connected: connect it in the Silas wallet panel' } }
+    if (method === 'eth_accounts') return { result: ss?.sites.has(origin) && ss.address ? [ss.address] : [] }
+    if (method === 'eth_chainId') return { result: ss?.sites.has(origin) ? ss.networkId : '0x1' }
+    if (method === 'net_version') return { result: String(parseInt((ss?.sites.has(origin) ? ss.networkId : '0x1').slice(2), 16)) }
+    const connecting = method === 'eth_requestAccounts' || method === 'wallet_requestPermissions' || method === 'sol_connect'
+    if (connecting) {
+      if (method === 'wallet_requestPermissions' && (!par[0] || typeof par[0] !== 'object' || Array.isArray(par[0]) || !Object.hasOwn(par[0], 'eth_accounts') || Object.keys(par[0]).some(k => k !== 'eth_accounts'))) return error(-32602, 'Unsupported wallet permission request')
+      if (!ss) { this.onLinkRequest?.(profile); return error(4100, 'Wallet is not connected: connect it in the Silas wallet panel') }
+      if (!ss.sites.has(origin)) {
+        if (!authorize || !await authorize() || this.links.get(profile) !== ss || !this.allowed(profile)) return error(4001, 'Wallet account access refused')
+        ss.sites.add(origin)
+        this.onChange?.(profile)
+      }
+      if (method === 'sol_connect') return this.solanaRequest(profile, ss, method, par, ses)
+      if (method === 'wallet_requestPermissions') return { result: [{ parentCapability: 'eth_accounts' }] }
+      return { result: ss.address ? [ss.address] : [] }
     }
+    if (!ss || !ss.sites.has(origin)) return error(4100, 'Wallet access has not been approved for this site')
+    if (method.startsWith('sol_')) return this.solanaRequest(profile, ss, method, par, ses)
     if (method === 'wallet_switchEthereumChain') {
       const target = toHex((par[0] as { chainId?: string })?.chainId ?? '0x1')
       if (!NODES[target]) return { error: { code: 4902, message: 'Unrecognized chain' } }
@@ -349,44 +437,6 @@ export class Wallet {
       req.end()
     })
   }
-}
-
-/**
- * Our own connection storage instead of the standard one (@walletconnect/keyvaluestorage).
- *
- * WHY OUR OWN. The standard one did not survive our build: esbuild folds main into one CommonJS file, while that library's
- * module is ESM with a default export, and in the bundle we got "import_keyvaluestorage.default is not a constructor":
- * the client did not come up at all. There is no reason to drag one more external runtime dependency for this: the storage needs
- * five methods and an ordinary JSON file.
- *
- * WHAT LIES HERE. WalletConnect session keys: what confirms a connection already allowed by the phone. These are NOT
- * wallet keys (we have none and cannot), but losing them means asking the user to scan the QR again,
- * so the file lives in userData and survives a restart.
- */
-class LinksStorage {
-  private file = join(app.getPath('userData'), 'walletconnect.json')
-  private data: Record<string, unknown> = {}
-  private writePending: NodeJS.Timeout | null = null
-
-  constructor() {
-    try { if (existsSync(this.file)) this.data = renameLegacyKeys(JSON.parse(readFileSync(this.file, 'utf8'))) as Record<string, unknown> } catch { this.data = {} }
-  }
-
-  private write(): void {
-    // We write not on every key: the library pokes the storage with dozens of calls in a row per handshake
-    if (this.writePending) return
-    this.writePending = setTimeout(() => {
-      this.writePending = null
-      try { writeFileSync(this.file, JSON.stringify(this.data)) } catch { console.error('[wallet] the links were not written to disk') }
-    }, 200)
-    this.writePending.unref?.()
-  }
-
-  getKeys(): Promise<string[]> { return Promise.resolve(Object.keys(this.data)) }
-  getEntries<T = unknown>(): Promise<[string, T][]> { return Promise.resolve(Object.entries(this.data) as [string, T][]) }
-  getItem<T = unknown>(key: string): Promise<T | undefined> { return Promise.resolve(this.data[key] as T | undefined) }
-  setItem<T = unknown>(key: string, value: T): Promise<void> { this.data[key] = value; this.write(); return Promise.resolve() }
-  removeItem(key: string): Promise<void> { delete this.data[key]; this.write(); return Promise.resolve() }
 }
 
 /** The wc:... link into a QR matrix as rows of '0' and '1', exactly as on the payment screen: the page draws it, we compute it. */

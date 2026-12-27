@@ -24,7 +24,7 @@ import { hostname, platform, release } from 'node:os'
 import { join } from 'node:path'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { keyFromString, publicKey, signIt, encryptNip04, decryptNip04, relayType, type Event } from './nostr'
+import { keyFromString, publicKey, signIt, verifyEvent, encryptNip04, decryptNip04, relayType, type Event } from './nostr'
 import { tr } from '../shared/i18n'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 
@@ -56,6 +56,7 @@ const SETTLE_MS = 24 * 60 * 60 * 1000
 // ten seconds of a grey screen.
 const WAIT_READ = 4000
 const WAIT_WRITE = 4000
+const MIN_BACKGROUND_REFRESH = 60_000
 
 const osString = (): string => `${platform() === 'win32' ? 'Windows' : platform() === 'darwin' ? 'macOS' : platform()} ${release().split('.').slice(0, 2).join('.')}`
 
@@ -68,6 +69,9 @@ export class Devices {
   private number = ''
   private last: List | null = null
   private link3 = false
+  private lastRefreshAt = 0
+  private generation = 0
+  private cancellations = new Set<() => void>()
 
   /** Account number. Main provides it (silas-account), and only while the user is signed in. */
   constructor(private accountNumber: () => string | null) {
@@ -93,13 +97,31 @@ export class Devices {
   /** The list key is derived from the number. The number changed ("Sign out" and sign in with another): the key and the list changed too. */
   private keys(): boolean {
     const nn = this.accountNumber()
-    if (!nn) { this.isPrivate = null; this.pub = ''; this.number = ''; return false }
+    if (!nn) {
+      if (this.number || this.cancellations.size) this.stop()
+      return false
+    }
     if (nn === this.number && this.isPrivate) return true
+    this.stop()
     this.number = nn
     this.isPrivate = keyFromString('silas-devices-v1', nn)
     this.pub = publicKey(this.isPrivate)
     this.last = null
+    this.link3 = false
+    this.lastRefreshAt = 0
     return true
+  }
+
+  /** Sign-out revokes the old authorization even if the same number is entered again. */
+  stop(): void {
+    this.generation++
+    this.isPrivate = null; this.pub = ''; this.number = ''; this.last = null; this.link3 = false; this.lastRefreshAt = 0
+    this.running = null
+    for (const cancel of [...this.cancellations]) cancel()
+  }
+
+  private current(account: string, generation: number): boolean {
+    return this.generation === generation && this.accountNumber() === account && this.number === account
   }
 
   setName(nameText: unknown): void {
@@ -107,6 +129,8 @@ export class Devices {
     if (!ii) return
     this.nameText = ii
     this.writeSelf()
+    // The following explicit UI refresh should publish the user's rename.
+    this.lastRefreshAt = 0
   }
 
   /** Cooldown: until when this device cannot return (0 means not kicked). */
@@ -127,9 +151,11 @@ export class Devices {
    */
   private running: Promise<DevicesState> | null = null
   private async turn(): Promise<DevicesState> {
+    if (!this.keys()) return this.state()
     if (this.running) return this.running
-    this.running = this.checkInOnce().finally(() => { this.running = null })
-    return this.running
+    const operation = this.checkInOnce().finally(() => { if (this.running === operation) this.running = null })
+    this.running = operation
+    return operation
   }
 
   /**
@@ -141,6 +167,8 @@ export class Devices {
    * now, the update goes in the background, and when it arrives we call onUpdate, and the page redraws itself.
    */
   state(): DevicesState & { running: boolean } {
+    // A redraw after sign-out/account switch must not display the old account.
+    this.keys()
     const ss = this.last ?? { devices: [], clicks: [] }
     return { ...this.stateFrom(ss, this.settleUs(ss)), running: !!this.running }
   }
@@ -150,8 +178,10 @@ export class Devices {
 
   /** Go to the relays in the background. Returns at once, waiting is forbidden (see state()). */
   refreshInBackground(): void {
-    if (this.running) return
-    void this.turn().then(() => this.onUpdate?.()).catch(() => { /* no connection: the state will say so itself */ })
+    if (!this.keys() || this.running || Date.now() - this.lastRefreshAt < MIN_BACKGROUND_REFRESH) return
+    this.lastRefreshAt = Date.now()
+    const account = this.number, generation = this.generation
+    void this.turn().then(() => { if (this.current(account, generation)) this.onUpdate?.() }).catch(() => { /* no connection: the state will say so itself */ })
   }
 
   /** A full run with waiting: only for user actions (kick out), where waiting is appropriate. */
@@ -159,8 +189,18 @@ export class Devices {
 
   private async checkInOnce(): Promise<DevicesState> {
     if (!this.keys()) return { list: [], limit: LIMIT, link3: false, debounce: 0 }
+    const account = this.number, generation = this.generation
     console.log('[devices] reading the list from relays')
-    const ss = (await this.readIt()) ?? { devices: [], clicks: [] }
+    const remote = await this.readIt()
+    if (!this.current(account, generation)) return this.state()
+    if (!remote) {
+      // Silence, timeouts, and malformed events are not evidence of an empty
+      // remote record. Never replace the remote list on that basis.
+      this.link3 = false
+      const cached = this.last ?? { devices: [], clicks: [] }
+      return this.stateFrom(cached, this.settleUs(cached))
+    }
+    const ss = structuredClone(remote)
     console.log('[devices] read: entries', ss.devices.length, 'connection', this.link3)
     const debounce = this.settleUs(ss)
     const ya = ss.devices.find((uu) => uu.uid === this.uid)
@@ -178,9 +218,13 @@ export class Devices {
     // We remove kicks whose cooldown has ended: otherwise the list would grow forever
     const liveClicks = ss.clicks.filter((kk) => kk.until > currently)
     if (liveClicks.length !== ss.clicks.length) { ss.clicks = liveClicks; change = true }
-    if (change) console.log('[devices] writing the list:', await this.write(ss) ? 'accepted' : tr('m.devices.relaysDidNotAccept'))
-    this.last = ss
-    return this.stateFrom(ss, debounce)
+    if (change) {
+      const accepted = await this.write(ss)
+      if (!this.current(account, generation)) return this.state()
+      console.log('[devices] writing the list:', accepted ? 'accepted' : tr('m.devices.relaysDidNotAccept'))
+      this.last = accepted ? ss : remote
+    } else this.last = ss
+    return this.stateFrom(this.last, this.settleUs(this.last))
   }
 
   /** Kick out a device: remove from the list and forbid return for a day. No reason to kick ourselves, there is "Sign out" for that. */
@@ -189,18 +233,21 @@ export class Devices {
     if (!/^[0-9a-f]{16}$/.test(ii)) return { error: 'devs.unknown' }
     if (ii === this.uid) return { error: 'devs.notSelf' }
     if (!this.keys()) return { error: 'devs.noAccount' }
-    const ss = (await this.readIt()) ?? this.last
-    if (!ss) return { error: 'devs.noLink' }
+    const account = this.number, generation = this.generation
+    const remote = await this.readIt()
+    if (!remote || !this.current(account, generation)) return { error: 'devs.noLink' }
+    const ss = structuredClone(remote)
     if (!ss.devices.some((uu) => uu.uid === ii)) return { error: 'devs.unknown' }
     ss.devices = ss.devices.filter((uu) => uu.uid !== ii)
     ss.clicks = [...ss.clicks.filter((kk) => kk.uid !== ii && kk.until > Date.now()), { uid: ii, until: Date.now() + SETTLE_MS }]
     if (!(await this.write(ss))) return { error: 'devs.notSaved' }
+    if (!this.current(account, generation)) return { error: 'devs.noAccount' }
     this.last = ss
     return { ok: true }
   }
 
   /** Were we kicked out from another device? The main account sign-out is done by whoever asked (index.ts). */
-  kickedUs(): number { return this.settleUs(this.last) }
+  kickedUs(): number { return this.link3 ? this.settleUs(this.last) : 0 }
 
   private stateFrom(ss: List, debounce: number): DevicesState {
     return {
@@ -219,37 +266,56 @@ export class Devices {
   private readIt(): Promise<List | null> {
     const isPrivate = this.isPrivate
     if (!isPrivate) return Promise.resolve(null)
+    const pub = this.pub, account = this.number, generation = this.generation
     return new Promise((done) => {
       let best: { when: number; ss: List } | null = null
-      let liveCount = 0, closed = false
-      const finish = () => { if (closed) return; closed = true; clearTimeout(timer); for (const ws of sockets) { try { ws.close() } catch { /* already */ } } this.link3 = best !== null || liveCount > 0; done(best?.ss ?? (liveCount > 0 ? { devices: [], clicks: [] } : null)) }
+      let answered = 0, closed = false, invalidRecord = false
+      const addresses = RELAYS.filter(relayType)
+      const finish = () => {
+        if (closed) return
+        closed = true; clearTimeout(timer); this.cancellations.delete(finish)
+        for (const ws of sockets) { try { ws.close() } catch { /* already */ } }
+        if (!this.current(account, generation)) { done(null); return }
+        // A signed record is usable from any relay. Creating an empty record,
+        // however, requires a definitive empty result from every configured relay.
+        this.link3 = best !== null || (addresses.length > 0 && answered === addresses.length && !invalidRecord)
+        done(best?.ss ?? (this.link3 ? { devices: [], clicks: [] } : null))
+      }
       const timer = setTimeout(finish, WAIT_READ)
       timer.unref?.()
+      this.cancellations.add(finish)
       const sockets: WebSocket[] = []
       let waiting = 0
-      for (const address of RELAYS.filter(relayType)) {
+      for (const address of addresses) {
         let ws: WebSocket
         try { ws = new WebSocket(address) } catch { continue }
         sockets.push(ws)
         waiting++
         let ownItem = false
         const readyThis = () => { if (ownItem) return; ownItem = true; if (--waiting <= 0) finish() }
-        ws.onopen = () => { liveCount++; ws.send(JSON.stringify(['REQ', 'silas-dev', { kinds: [30078], authors: [this.pub], '#d': [LABEL], limit: 1 }])) }
+        ws.onopen = () => {
+          if (closed || ownItem || !this.current(account, generation)) { try { ws.close() } catch {}; if (!closed && !this.current(account, generation)) finish(); return }
+          ws.send(JSON.stringify(['REQ', 'silas-dev', { kinds: [30078], authors: [pub], '#d': [LABEL], limit: 1 }]))
+        }
         ws.onmessage = (mm) => {
+          if (closed || ownItem || !this.current(account, generation)) return
           let pp: unknown
           try { pp = renameLegacyKeys(JSON.parse(String(mm.data))) } catch { return }
           if (!Array.isArray(pp)) return
-          if (pp[0] === 'EOSE') { readyThis(); return }
-          if (pp[0] !== 'EVENT') return
+          if (pp[0] === 'EOSE' && pp[1] === 'silas-dev') { if (!ownItem) answered++; readyThis(); return }
+          if (pp[0] !== 'EVENT' || pp[1] !== 'silas-dev') return
           const eh = pp[2] as Event | undefined
-          if (!eh || eh.kind !== 30078 || eh.pubkey !== this.pub) return
+          if (!eh || eh.kind !== 30078 || eh.pubkey !== pub) return
           try {
-            const tt = decryptNip04(isPrivate, this.pub, eh.content)
+            if (!verifyEvent(eh) || !eh.tags.some((tag) => tag[0] === 'd' && tag[1] === LABEL)) { invalidRecord = true; return }
+            const tt = decryptNip04(isPrivate, pub, eh.content)
             const j = renameLegacyKeys(JSON.parse(tt)) as { devices?: unknown; clicks?: unknown }
+            if (!j || !Array.isArray(j.devices) || !Array.isArray(j.clicks)) { invalidRecord = true; return }
             const ss = parse(j)
+            if (ss.devices.length !== j.devices.length || ss.clicks.length !== j.clicks.length) { invalidRecord = true; return }
             const when = Number(eh.created_at) || 0
             if (!best || when > best.when) best = { when, ss }
-          } catch { /* not our record or a broken one: just skip it */ }
+          } catch { invalidRecord = true }
         }
         ws.onerror = () => { try { ws.close() } catch { /* already */ } }
         ws.onclose = readyThis
@@ -262,6 +328,8 @@ export class Devices {
   private write(ss: List): Promise<boolean> {
     const isPrivate = this.isPrivate
     if (!isPrivate) return Promise.resolve(false)
+    const account = this.number, generation = this.generation
+    if (!this.current(account, generation)) return Promise.resolve(false)
     const eh = signIt(isPrivate, {
       pubkey: this.pub, created_at: Math.floor(Date.now() / 1000), kind: 30078,
       tags: [['d', LABEL]],
@@ -270,9 +338,10 @@ export class Devices {
     return new Promise((done) => {
       let accepted = false, closed = false, waiting = 0
       const sockets: WebSocket[] = []
-      const finish = () => { if (closed) return; closed = true; clearTimeout(timer); for (const ws of sockets) { try { ws.close() } catch { /* already */ } } done(accepted) }
+      const finish = () => { if (closed) return; closed = true; clearTimeout(timer); this.cancellations.delete(finish); for (const ws of sockets) { try { ws.close() } catch { /* already */ } } done(accepted && this.current(account, generation)) }
       const timer = setTimeout(finish, WAIT_WRITE)
       timer.unref?.()
+      this.cancellations.add(finish)
       for (const address of RELAYS.filter(relayType)) {
         let ws: WebSocket
         try { ws = new WebSocket(address) } catch { continue }
@@ -280,8 +349,12 @@ export class Devices {
         waiting++
         let ownItem = false
         const readyThis = () => { if (ownItem) return; ownItem = true; if (--waiting <= 0) finish() }
-        ws.onopen = () => ws.send(JSON.stringify(['EVENT', eh]))
+        ws.onopen = () => {
+          if (closed || ownItem || !this.current(account, generation)) { try { ws.close() } catch {}; if (!closed && !this.current(account, generation)) finish(); return }
+          ws.send(JSON.stringify(['EVENT', eh]))
+        }
         ws.onmessage = (mm) => {
+          if (closed || ownItem || !this.current(account, generation)) return
           let pp: unknown
           try { pp = renameLegacyKeys(JSON.parse(String(mm.data))) } catch { return }
           // OK with true means the relay stored it. We wait for the first such answer and consider the job done

@@ -15,7 +15,7 @@
 //     needed (and not used). The row is COMPUTED in place: no helper in the build, we say that, not "works".
 //     This is more honest than the former blunt "Not ready": the manager is ready, someone else's program is missing, and that is visible at once.
 const PRO_FEATURES = [
-  ['cookies', true], ['ii', true], ['bulk', true], ['templates', true], ['scripts', true], ['api', true], ['chat', true], ['warmup', true],
+  ['cookies', true], ['ii', true], ['bulk', true], ['scripts', true], ['api', true], ['chat', true],
   // The synchronizer: a click and a scroll in the leading window are repeated in the other (live check, 2026-12-05, two real windows). Typing and navigation are NOT checked yet.
   ['sync', true],
   ['vpn', () => !!(PRO.vpn && PRO.vpn.client)],

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Silas Setup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- A window without a system frame: dragged by the header, the minimize/close buttons are our own -->
+<div class="win">
+  <aside class="hero" aria-hidden="true">
+    <div class="hero-veil"></div>
+    <div class="brand"><img src="logo.png" alt=""><span>Silas</span></div>
+    <p class="hero-line" data-i="heroLine"></p>
+  </aside>
+
+  <main class="pane">
+    <header class="bar" data-tauri-drag-region>
+      <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+      <div class="ctl">
+        <button id="min" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+        <button id="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
+      </div>
+    </header>
+
+    <!-- 1. Welcome and language -->
+    <section class="step on" id="s0">
+      <h1 data-i="welcomeTitle"></h1>
+      <p class="lead" data-i="welcomeLead"></p>
+      <ul class="facts">
+        <li data-i="f1"></li><li data-i="f2"></li><li data-i="f3"></li>
+      </ul>
+      <p class="hint" id="installed" hidden></p>
+      <div class="foot">
+        <div class="lang" id="lang"><button data-l="en">EN</button><button data-l="ru">RU</button></div>
+        <button class="ghost" id="un0" data-i="uninstall" hidden></button>
+        <button class="primary" id="go0" data-i="continue"></button>
+      </div>
+    </section>
+
+    <!-- 2. Where to install -->
+    <section class="step" id="s1">
+      <h1 data-i="whereTitle"></h1>
+      <label class="field"><span data-i="folder"></span><input id="dir" spellcheck="false" autocomplete="off"></label>
+      <p class="hint" id="space"></p>
+      <label class="check"><input type="checkbox" id="desk" checked><i></i><span data-i="desktop"></span></label>
+      <label class="check"><input type="checkbox" id="menu" checked><i></i><span data-i="startmenu"></span></label>
+      <p class="err" id="err" hidden></p>
+      <div class="foot">
+        <button class="ghost" id="back1" data-i="back"></button>
+        <button class="primary" id="go1" data-i="install"></button>
+      </div>
+    </section>
+
+    <!-- 3. Installation -->
+    <section class="step" id="s2">
+      <h1 data-i="installingTitle"></h1>
+      <p class="lead" data-i="installingLead"></p>
+      <div class="meter"><b id="bar"></b></div>
+      <div class="row"><span id="file" class="file"></span><span id="pct" class="pct">0%</span></div>
+    </section>
+
+    <!-- 5. Uninstall: asks first, and the data is a separate, off-by-default choice -->
+    <section class="step" id="s4">
+      <h1 data-i="uninstallTitle"></h1>
+      <p class="lead" data-i="uninstallLead"></p>
+      <label class="check"><input type="checkbox" id="wipe"><i></i><span data-i="wipeData"></span></label>
+      <p class="err" id="wipeWarn" data-i="wipeWarn" hidden></p>
+      <p class="err" id="uerr" hidden></p>
+      <div class="foot">
+        <button class="ghost" id="back4" data-i="back"></button>
+        <button class="primary danger" id="go4" data-i="uninstallDo"></button>
+      </div>
+    </section>
+
+    <!-- 6. Removed -->
+    <section class="step" id="s5">
+      <div class="done-mark"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+      <h1 data-i="removedTitle"></h1>
+      <p class="lead" data-i="removedLead"></p>
+      <div class="foot">
+        <button class="primary" id="exit2" data-i="finish"></button>
+      </div>
+    </section>
+
+    <!-- 4. Done -->
+    <section class="step" id="s3">
+      <div class="done-mark"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+      <h1 data-i="doneTitle"></h1>
+      <p class="lead" data-i="doneLead"></p>
+      <div class="foot">
+        <button class="ghost" id="exit" data-i="finish"></button>
+        <button class="primary" id="run" data-i="launch"></button>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

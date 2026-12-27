@@ -26,6 +26,7 @@ export interface IconPlace { x: number; y: number; w: number; h: number }
 
 export class ExtensionPopup {
   private smallWindow: BrowserWindow | null = null
+  private popupProfile=-1
   private uid = ''
   /** Tell the user with a plate in the window header. Supplied by the window. */
   say: (text: string) => void = () => {}
@@ -63,19 +64,19 @@ export class ExtensionPopup {
       skipTaskbar: true, backgroundColor: '#0b0b11', title: 'Silas',
       // No OUR preload: this is a foreign extension page, and it must have no bridge to our IPC.
       // Its own environment (chrome.*) is provided by the session the extension is loaded in.
-      webPreferences: { session: ses, sandbox: true, contextIsolation: true },
+      webPreferences: { session: ses, sandbox: true, contextIsolation: true, ...this.tabList.workerPrivacyForProfile(profile) },
     })
-    this.smallWindow = w
+    this.smallWindow = w;this.popupProfile=profile
     this.uid = uid
     // A click outside the popup is the "close". No "press the cross": Chrome has none, and nobody will wait for it
     w.on('blur', () => { if (this.smallWindow === w) this.close() })
-    w.on('closed', () => { if (this.smallWindow === w) { this.smallWindow = null; this.uid = '' } })
+    w.on('closed', () => { if (this.smallWindow === w) { this.smallWindow = null; this.uid = '';this.popupProfile=-1 } })
     // Links from the popup (a wallet's "view in explorer") go out as a profile TAB, not a second frameless window
-    w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) { this.tabList.create(url); this.close() } return { action: 'deny' } })
+    w.webContents.setWindowOpenHandler(({ url }) => { if (this.popupProfile===profile&&this.tabList.profileForPanel()===profile&&/^https?:\/\//i.test(url)) { this.tabList.create(url); this.close() } return { action: 'deny' } })
     try { await w.loadURL(rr.address) } catch { this.close(); return }
-    if (w.isDestroyed()) return
+    if (w.isDestroyed()||this.popupProfile!==profile||this.tabList.profileForPanel()!==profile){if(!w.isDestroyed())w.destroy();return}
     await this.fit2(w, placeSpot)
-    if (w.isDestroyed()) return
+    if(w.isDestroyed()||this.popupProfile!==profile||this.tabList.profileForPanel()!==profile){if(!w.isDestroyed())w.destroy();return}
     w.show()
     w.focus()
   }
@@ -117,11 +118,12 @@ export class ExtensionPopup {
     return { x, y }
   }
 
+  invalidateProfile(id?:number):void{if(id===undefined||this.popupProfile===id)this.close()}
   close(): void {
     const w = this.smallWindow
-    this.smallWindow = null
+    this.smallWindow = null;this.popupProfile=-1
     this.uid = ''
-    if (w && !w.isDestroyed()) { try { w.close() } catch { /* already */ } }
+    if (w && !w.isDestroyed()) { try { w.destroy() } catch { /* already */ } }
   }
 
   destroy(): void { this.close() }

@@ -21,12 +21,15 @@ try {
   const address = (fromEnv('SILAS_ISSUE_URL') || fromEnv('SILAS_PAY_URLS').split(',')[0] || '').trim().replace(/\/+$/, '')
   const skip = fromEnv('SILAS_ISSUE_TOKEN')
   if (!address || !skip) throw new Error('.env needs SILAS_ISSUE_TOKEN and the Worker address (SILAS_ISSUE_URL or SILAS_PAY_URLS)')
+  let endpoint
+  try { endpoint = new URL(address) } catch { throw new Error('The issuance Worker address must be a valid HTTPS URL') }
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || /[?#]/.test(address)) throw new Error('The issuance Worker address must be HTTPS without credentials, query or fragment')
   const isPrivate = privateKeyCall()
   const publicOnes = parsePublic(fromEnv('SILAS_PRO_PUBKEYS'))
   if (!publicOnes.length) throw new Error('.env has no SILAS_PRO_PUBKEYS: nothing to check that the browser will accept the signed key')
 
   const ask = async (pathName, bodyData) => {
-    const r = await fetch(address + pathName, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + skip }, body: JSON.stringify(bodyData), signal: AbortSignal.timeout(20000) })
+    const r = await fetch(endpoint.href.replace(/\/+$/, '') + pathName, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + skip }, body: JSON.stringify(bodyData), signal: AbortSignal.timeout(20000), redirect: 'error' })
     if (!r.ok) throw new Error(`The Worker answered ${r.status} to ${pathName}` + (r.status === 404 ? ' - the pass does not match ISSUE_TOKEN on the Worker or it is not set there' : ''))
     return r.json()
   }

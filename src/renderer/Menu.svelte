@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MenuApi, MenuState, MenuAction } from '../shared/ipc'
+  import { featureEnabled } from '../shared/features'
   import { HEADER_HEIGHT } from '../shared/tokens'
   import { labelColor } from '../shared/color'
   import { tr } from '../shared/i18n'
@@ -127,11 +128,13 @@
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <!-- The AI panel: the user signs in to claude.ai and chatgpt.com themselves, on the sites themselves, in this same profile. We ask no keys. -->
+    {#if (['claude', 'gpt', 'agent'] as const).some((id) => featureEnabled(s.features, id))}
     <button class="item" type="button" role="menuitem" onclick={() => action({ type: 'ai-panel' })}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 5.5h16v10H12l-4 3.5v-3.5H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span class="nm">{tr('menu.ai')}</span>
       <span class="kl">Ctrl+Shift+A</span>
     </button>
+    {/if}
     <button class="item" type="button" role="menuitem" onclick={() => action({ type: 'silas-settings' })}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="16" cy="7" r="2.3" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="17" r="2.3" stroke="currentColor" stroke-width="1.7"/></svg>
       <span class="nm">{tr('menu.silasSettings')}</span>

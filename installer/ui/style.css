@@ -1,0 +1,82 @@
+/* The tokens are the same as the browser's own (src/renderer/tokens.css): a black base, chrome sheen, glass. The fonts lie nearby:
+   the installer does not go to the network at all. */
+@font-face{font-family:'Unbounded';font-weight:600;src:url('fonts/Unbounded-600-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Unbounded';font-weight:600;src:url('fonts/Unbounded-600-cyrillic.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Onest';font-weight:400;src:url('fonts/Onest-400-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Onest';font-weight:400;src:url('fonts/Onest-400-cyrillic.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Onest';font-weight:500;src:url('fonts/Onest-500-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Onest';font-weight:500;src:url('fonts/Onest-500-cyrillic.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+:root {
+  --bg: #07070b; --panel: #0c0c12; --text: #f2f2f5; --dim: rgba(242,242,245,.62); --dim2: rgba(242,242,245,.42);
+  --line: rgba(242,242,245,.09); --line-hi: rgba(242,242,245,.18); --glass: rgba(255,255,255,.055);
+  --chrome: linear-gradient(135deg, #5c5c66 0%, #c9c9d2 26%, #fff 44%, #8e8e96 58%, #d7d7de 76%, #5c5c66 100%);
+  --ok: #4ee08a; --danger: #d8565f;
+  --ease: cubic-bezier(.22,.8,.3,1); --t: 260ms; --t-tap: 140ms;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font: 400 14px/1.5 Onest, system-ui, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; }
+.win { display: flex; height: 100vh; border: 1px solid var(--line); }
+/* The left part: the same picture as in the "Brig" theme (Aivazovsky, public domain) */
+.hero { position: relative; flex: 0 0 330px; background: #000 url('hero.jpg') 60% 50% / cover; overflow: hidden; }
+.hero-veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,6,10,.45) 0%, rgba(5,6,10,.15) 38%, rgba(5,6,10,.82) 100%); }
+.brand { position: absolute; left: 30px; top: 30px; display: flex; align-items: center; gap: 12px; }
+.brand img { width: 40px; height: 40px; border-radius: 10px; }
+.brand span { font: 600 22px Unbounded, sans-serif; letter-spacing: .02em; }
+.hero-line { position: absolute; left: 30px; right: 30px; bottom: 30px; font: 400 13px/1.55 Onest, sans-serif; color: var(--dim); }
+.pane { position: relative; flex: 1; background: var(--panel); display: flex; flex-direction: column; padding: 0 44px 34px; }
+.bar { height: 46px; display: flex; align-items: center; justify-content: space-between; }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 22px; height: 3px; border-radius: 2px; background: var(--line-hi); transition: background var(--t) var(--ease), width var(--t) var(--ease); }
+.dots i.on { background: var(--text); width: 34px; }
+.ctl { display: flex; gap: 2px; margin-right: -14px; }
+.ctl button { width: 34px; height: 30px; border: 0; background: transparent; border-radius: 8px; display: grid; place-items: center; cursor: pointer; color: var(--dim); transition: background var(--t-tap) var(--ease), color var(--t-tap) var(--ease); }
+.ctl button:hover { background: var(--glass); color: var(--text); }
+.ctl button#close:hover { background: var(--danger); color: #fff; }
+.ctl svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.step { position: absolute; inset: 46px 44px 34px; display: none; flex-direction: column; opacity: 0; transform: translateY(10px); }
+.step.on { display: flex; animation: vhod var(--t) var(--ease) forwards; }
+@keyframes vhod { to { opacity: 1; transform: none; } }
+h1 { font: 600 27px/1.2 Unbounded, sans-serif; letter-spacing: -.01em; margin: 26px 0 14px; }
+.lead { color: var(--dim); max-width: 400px; }
+.facts { list-style: none; margin-top: 26px; display: grid; gap: 11px; }
+.facts li { position: relative; padding-left: 26px; color: var(--text); }
+.facts li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--chrome); box-shadow: 0 0 10px rgba(255,255,255,.35); }
+.foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+.primary, .ghost { height: 42px; padding: 0 26px; border-radius: 999px; font: 500 14px Onest, sans-serif; cursor: pointer; transition: transform var(--t-tap) var(--ease), background var(--t) var(--ease), box-shadow var(--t) var(--ease); }
+.primary { border: 0; color: #0b0b10; background: var(--chrome); box-shadow: 0 8px 28px rgba(255,255,255,.12); }
+.primary:hover { box-shadow: 0 10px 34px rgba(255,255,255,.24); }
+.primary:active, .ghost:active { transform: scale(.97); }
+.primary:disabled { opacity: .5; pointer-events: none; }
+.ghost { border: 1px solid var(--line-hi); background: transparent; color: var(--text); }
+.ghost:hover { background: var(--glass); }
+.lang { display: flex; padding: 3px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); }
+.lang button { border: 0; background: transparent; color: var(--dim); height: 30px; padding: 0 14px; border-radius: 999px; font: 500 12px Onest, sans-serif; letter-spacing: .06em; cursor: pointer; }
+.lang button.on { background: var(--text); color: #0b0b10; }
+.field { display: grid; gap: 8px; margin-top: 6px; }
+.field span { color: var(--dim2); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.field input { height: 44px; border-radius: 12px; border: 1px solid var(--line-hi); background: var(--glass); color: var(--text); padding: 0 14px; font: 400 14px Onest, sans-serif; outline: none; user-select: text; transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease); }
+.field input:focus { border-color: rgba(255,255,255,.5); box-shadow: 0 0 0 3px rgba(255,255,255,.07); }
+.hint { margin: 10px 0 22px; color: var(--dim2); font-size: 12.5px; }
+.check { display: flex; align-items: center; gap: 12px; padding: 7px 0; cursor: pointer; color: var(--text); }
+.check input { display: none; }
+.check i { width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line-hi); background: var(--glass); display: grid; place-items: center; transition: background var(--t-tap) var(--ease), border-color var(--t-tap) var(--ease); }
+.check i::after { content: ''; width: 10px; height: 6px; border-left: 2px solid #0b0b10; border-bottom: 2px solid #0b0b10; transform: rotate(-45deg) scale(0); margin-top: -2px; transition: transform var(--t-tap) var(--ease); }
+.check input:checked + i { background: var(--text); border-color: var(--text); }
+.check input:checked + i::after { transform: rotate(-45deg) scale(1); }
+.err { margin-top: 12px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(216,86,95,.5); background: rgba(216,86,95,.1); color: #ffb3b8; font-size: 12.5px; user-select: text; }
+.meter { margin-top: 38px; height: 8px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); overflow: hidden; }
+.meter b { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--chrome); background-size: 200% 100%; animation: perelivay 2.2s linear infinite; transition: width 200ms linear; }
+@keyframes perelivay { to { background-position: -200% 0; } }
+.row { margin-top: 14px; display: flex; justify-content: space-between; gap: 18px; color: var(--dim2); font-size: 12.5px; }
+.file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pct { font-variant-numeric: tabular-nums; color: var(--text); }
+.done-mark { width: 64px; height: 64px; margin-top: 30px; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(78,224,138,.5); background: rgba(78,224,138,.1); box-shadow: 0 0 40px rgba(78,224,138,.2); animation: pop var(--t) var(--ease) both; }
+.done-mark svg { width: 28px; height: 28px; fill: none; stroke: var(--ok); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 26; stroke-dashoffset: 26; animation: draw 420ms 160ms var(--ease) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes pop { from { transform: scale(.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .meter b, .done-mark, .done-mark svg { animation: none; } .done-mark svg { stroke-dashoffset: 0; } }
+
+/* The uninstall confirmation uses a red primary button: it is a destructive step */
+.primary.danger { color: #fff; background: var(--danger); box-shadow: 0 8px 28px rgba(216,86,95,.28); }
+.primary.danger:hover { box-shadow: 0 10px 34px rgba(216,86,95,.45); }
+.hint[hidden], .ghost[hidden], .dots[hidden] { display: none; }

@@ -12,6 +12,7 @@ import type { Place } from './disk'
 import type { Library } from './proxies'
 import type { Secrets } from './secrets'
 import { checkProxy } from './proxycheck'
+import { batchDirectDiagnostic, captureDiagnosticCurrent, diagnosticRouteIdentity } from './proxy-routing'
 import { tr } from '../shared/i18n'
 
 const FOLDER = pathToFileURL(join(__dirname, '../startpage')).href + '/'
@@ -72,18 +73,23 @@ export function attachManager(d: { profiles: Profiles; tabList: Windows; setting
   })
 
   // The proxy is taken FROM THE LIBRARY by entry id: so the password stays in the library and is not copied into every profile.
-  // libraryId = 0 removes the proxy. Tabs of live profiles are NOT restarted: the proxy rule is applied when
-  // a tab comes up, and a user who handed a proxy to a hundred profiles does not expect a hundred tabs to reload at once.
-  ipcMain.handle(CH.managerProxyBatch, (e, ids: unknown, libraryId: unknown) => {
+  // libraryId = 0 removes the proxy. Existing partitions apply the change
+  // immediately; a dormant profile remains network-gated without starting a tunnel.
+  ipcMain.handle(CH.managerProxyBatch, async (e, ids: unknown, libraryId: unknown) => {
     const own = batch(e, ids)
     if (!own.length) return { howMany: 0, liveCount: 0 }
     const detach = libraryId === 0
     const zz = detach ? null : (Number.isInteger(libraryId) ? library.find(libraryId as number) : undefined)
     if (!detach && !zz) return { howMany: 0, liveCount: 0 }
-    for (const id of own) profiles.setProxyFromLibrary(id, zz ? { id: zz.id, type: zz.type, host: zz.host, port: zz.port, login: zz.login } : null)
+    const live = new Set(tabList.live())
+    const pending: Promise<void>[] = []
+    for (const id of own) {
+      profiles.setProxyFromLibrary(id, zz ? { id: zz.id, type: zz.type, host: zz.host, port: zz.port, login: zz.login } : null)
+      pending.push(tabList.proxySettingsChanged(id))
+    }
     profiles.onChange?.()
     // How many of them are live now: the page tells the user they need a restart for the proxy to apply
-    const live = new Set(tabList.live())
+    await Promise.allSettled(pending)
     return { howMany: own.length, liveCount: own.filter((id) => live.has(id)).length }
   })
 
@@ -94,15 +100,31 @@ export function attachManager(d: { profiles: Profiles; tabList: Windows; setting
    * the page, here only honest answers per profile.
    * We check one by one: a dozen simultaneous checks is a dozen sessions and requests to a third-party service at once.
    */
-  ipcMain.handle(CH.managerCheckIp, async (e, ids: unknown) => {
+  ipcMain.handle(CH.managerCheckIp, async (e, ids: unknown, directIds: unknown) => {
     const own = batch(e, ids).slice(0, 40) // forty at a time: beyond that the user waits a minute and thinks everything hung
-    const output: Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean }> = {}
+    const output: Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean; verified?: boolean }> = {}
     for (const id of own) {
       const p = profiles.find(id)
-      if (!p) continue
-      const px = p.proxy && p.proxy.type !== 'net' ? p.proxy : undefined
+      if (!p || profiles.editing(id)) continue
+      const identity = diagnosticRouteIdentity(p.proxy)
+      const direct = batchDirectDiagnostic(id,directIds)
+      const noProxy = identity === 'direct'
+      const refused = { ok:false, ip:'', country:'', error: tr('m.proxycheck.couldNotCheck'), noProxy }
+      if (identity === null || (noProxy ? !direct : !!direct)) { output[id] = refused; continue }
+      const profileCurrent = captureDiagnosticCurrent(id, number => profiles.editing(number) ? undefined : profiles.find(number))
+      const px = noProxy ? undefined : { ...p.proxy! }
+      const savedCredential = secrets.captureProxyCredential(id)
+      const libraryEntry = px?.libraryId !== undefined ? library.find(px.libraryId) : undefined
       // The password is taken where it lies: for a library proxy in the library, for a own one in the profile's secrets
-      const password = px ? (px.libraryId !== undefined ? library.password(px.libraryId) : secrets.give(id, 'proxyPassword')) : null
+      const password = px ? (px.libraryId !== undefined ? library.passwordFor(px) : secrets.giveProxy(id, px)) : null
+      if (px && px.type !== 'vpn' && (px.libraryId !== undefined ? library.credentialUnavailable(px) : secrets.has(id, 'proxyPassword') && password === null)) {
+        output[id] = { ok: false, ip: '', country: '', error: tr('m.profiles.proxyCredentialReentry'), noProxy: false }; continue
+      }
+      const current = () => {
+        const credential = secrets.captureProxyCredential(id)
+        return profileCurrent() && credential.password === savedCredential.password && credential.binding === savedCredential.binding &&
+          (px?.libraryId === undefined || (library.find(px.libraryId) === libraryEntry && !library.credentialUnavailable(px) && library.passwordFor(px) === password))
+      }
       // VPN: a tunnel has no host/port, the rule is built only from the port on which main brought it up (vpn.ts). Before, a VPN profile came here as
       // an ordinary proxy with the address 'undefined:undefined', the request went DIRECT, and the HOME country was written into the profile, and the profile's
       // time zone, language and coordinates depend on it (found 2026-12-04 from the complaint "the check shows my real location"). Now the same path
@@ -111,12 +133,16 @@ export function attachManager(d: { profiles: Profiles; tabList: Windows; setting
       if (px?.type === 'vpn') {
         const vpn = tabList.shared.vpn
         if (!vpn) { output[id] = { ok: false, ip: '', country: '', error: tr('m.vpn.noTunnelHelperVendorWireproxy'), noProxy: false }; continue }
-        try { rr = await checkProxy(px, null, `socks5://127.0.0.1:${await vpn.profilePort(px.vpn ?? '', id)}`) }
+        try {
+          const port = await vpn.profilePort(px.vpn ?? '', id)
+          const tunnelCurrent = () => current() && vpn.live().some(t => t.profile === id && t.port === port && t.nameText === px.vpn)
+          rr = await checkProxy(px, null, `socks5://127.0.0.1:${port}`, {current:tunnelCurrent})
+          if (!tunnelCurrent()) { output[id] = refused; continue }
+        }
         catch (e) { rr = { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : tr('m.vpn.tunnelDidNotComeUp') } }
-      } else rr = await checkProxy(px, password)
-      // The country is written only to a profile that HAS a proxy: a check without a proxy shows the home address, and it must not go into the profile
-      if (rr.ok && rr.geo && px) profiles.writeGeo(id, rr.geo)
-      output[id] = { ok: !!rr.ok, ip: rr.geo?.ip ?? '', country: rr.geo?.countryCode ?? '', error: rr.ok ? '' : String(rr.error ?? '').slice(0, 120), noProxy: !px }
+      } else rr = await checkProxy(px, password, undefined, {direct,current})
+      if (!current()) { output[id] = refused; continue }
+      output[id] = { ok: !!rr.ok, ip: rr.diagnostic?.ip ?? '', country: rr.diagnostic?.location?.countryCode ?? '', error: rr.ok ? '' : String(rr.error ?? '').slice(0, 120), noProxy, verified:rr.verified }
     }
     return output
   })
@@ -128,8 +154,7 @@ export function attachManager(d: { profiles: Profiles; tabList: Windows; setting
     let deleted = 0, skipped = 0
     for (const id of own) {
       if (id === tabList.activeProfileId() || profiles.all().length <= 1) { skipped++; continue }
-      await tabList.deleteProfile(id)
-      deleted++
+      if (await tabList.deleteProfile(id)) deleted++; else skipped++
     }
     return { deleted, skipped }
   })

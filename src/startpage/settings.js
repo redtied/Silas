@@ -2,7 +2,7 @@
 // the profile is configured in its own panel (profile.html). The sections are in sections-app.js. Everything here applies at once
 // (search engine, toggles), so there is no draft and no "Save".
 const S = {
-  section: 'account', lib: [], settings: { slowDownBackground: false, searchEngine: 'google' }, error: '', startUp: 0,
+  section: 'account', lib: [], settings: { slowDownBackground: false, searchEngine: 'google' }, error: '', startUp: 0, render: 0,
 }
 function markChanged() { /* app fields write themselves, nothing for the header to mark */ }
 
@@ -24,7 +24,7 @@ function side() {
       nn.append(b)
     }
   }
-  group(tr('sset.general'), ['account', 'backups', 'sites', 'hotkeys', 'search', 'privacy', 'passwords', 'kind', 'behavior', 'extensions'])
+  group(tr('sset.general'), ['account', 'backups', 'sites', 'hotkeys', 'search', 'privacy', 'passwords', 'kind', 'features', 'behavior', 'extensions'])
   group(tr('sset.profiles'), ['fingerprint', 'library', 'profileImport'])
   // Pro and "About" are at the bottom, above the version line
   const bottom = makeEl('div'); bottom.style.marginTop = 'auto'; nn.append(bottom)
@@ -43,7 +43,9 @@ function headerAction() {
 }
 
 async function open(key) {
+  const render = ++S.render
   S.section = key; S.numberVisible = null; S.replacement = null // the number is hidden again, the number change is cancelled
+  S.deviceRefresh = key === 'account' // network check on entering, not on redraws
   for (const b of document.querySelectorAll('.section')) b.setAttribute('aria-current', String(b.dataset.r === key))
   const rr = SECTIONS()[key]
   $('heading').textContent = rr.header2
@@ -52,17 +54,21 @@ async function open(key) {
   const bodyData = makeEl('div', 'section-body')
   ss.replaceChildren(bodyData); ss.scrollTop = 0
   headerAction()
-  if (rr.prepare) await rr.prepare()
+  try { if (rr.prepare) await rr.prepare() } catch (error) { if (render !== S.render) return; throw error }
+  if (render !== S.render || ss.firstElementChild !== bodyData) return
   bodyData.replaceChildren(...rr.bodyData().flat().filter(Boolean))
 }
 // Redraw the current section in place
 async function refresh() {
+  const render = ++S.render
   const ss = $('scroll'), pos = ss.scrollTop
   const rr = SECTIONS()[S.section]
   const bodyData = ss.firstElementChild
   // an in-place rebuild must not replay the section's appearance again: the class stays until the next opening (a new body is created there)
+  if (!bodyData) return
   bodyData.classList.add('na-place')
-  if (rr.prepare) await rr.prepare()
+  try { if (rr.prepare) await rr.prepare() } catch (error) { if (render !== S.render) return; throw error }
+  if (render !== S.render || ss.firstElementChild !== bodyData) return
   bodyData.replaceChildren(...rr.bodyData().flat().filter(Boolean))
   ss.scrollTop = pos
   $('subheading').textContent = rr.under()
@@ -71,13 +77,15 @@ async function refresh() {
 
 overlay({
   async startUp(ss) {
-    const my = ++S.startUp
+    const my = ++S.startUp; ++S.render
+    S.libChecks=new Map();S.libChecking=null
     for (const vv of ['iveil']) $(vv).classList.remove('open')
     S.section = ss.section in SECTIONS() ? ss.section : 'account'
     S.element = typeof ss.element === 'string' ? ss.element : ''
     await document.fonts.load('700 100px Unbounded', 'S') // without this canvas draws the mark with the system font
-    S.settings = await bridge.settings()
+    const settings = await bridge.settings()
     if (my !== S.startUp) return
+    S.settings = settings
     side()
     await open(S.section)
   },

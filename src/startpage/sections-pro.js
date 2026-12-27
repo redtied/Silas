@@ -348,6 +348,7 @@ function proApi() {
 // ---- P2P chat on Nostr. The private key does not come here: the page sees only the npub, relays and messages.
 // The main thing that must be on screen is the honest limit: the relay does not read the text, but SEES who writes to whom and when.
 function proChat() {
+  if (S.settings.features?.chat === false) return block(tr('chat.title'), tr('features.disabled'), button(tr('features.title'), () => open('features'), 'choice'))
   const ch = PRO.chat
   if (!ch) return null
   const status = makeEl('div', 'status', PRO.chatStatus || '')

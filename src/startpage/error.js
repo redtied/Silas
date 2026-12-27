@@ -5,11 +5,16 @@
   let cert = null; try { cert = JSON.parse(q.get('i') || 'null') } catch { /* without certificate details */ }
   const hostName = (() => { try { return new URL(address).hostname } catch { return address } })()
   const makeEl = (tt, kk, text) => { const e = document.createElement(tt); if (kk) e.className = kk; if (text !== undefined) e.textContent = text; return e }
+  const http = q.get('h') === '1' && Number.isInteger(code) && code >= 400 && code <= 599
   const this3 = (code >= -299 && code <= -200) // certificate
   const PROXY_CODES = ['ERR_PROXY_CONNECTION_FAILED', 'ERR_TUNNEL_CONNECTION_FAILED', 'ERR_SOCKS_CONNECTION_FAILED', 'ERR_PROXY_AUTH_UNSUPPORTED']
 
   let header2 = tr('err.openFail'), text = tr('err.openFailText'), outside = '', details = ''
-  if (proxyCfg === 'error' || PROXY_CODES.includes(nameText)) {
+  if (http) {
+    header2 = tr('err.httpTitle', { status: code })
+    text = tr('err.httpText', { host: hostName, status: code })
+    outside = tr('err.httpNote')
+  } else if (proxyCfg === 'error' || PROXY_CODES.includes(nameText)) {
     header2 = tr('err.proxyDown')
     text = profile ? tr('err.proxyTextNamed', { name: profile }) : tr('err.proxyText')
     outside = tr('err.proxyNotDirect')
@@ -57,6 +62,7 @@
   const row = makeEl('div', 'row')
   const upd = makeEl('button', 'main', tr('err.reload')); upd.type = 'button'; upd.onclick = () => window.silasErr?.refresh()
   row.append(upd)
+  if (http && q.get('external') === '1') { const ext = makeEl('button', '', tr('err.externalOpen')); ext.type = 'button'; ext.id = 'external-browser'; ext.onclick = async () => { ext.disabled = true; try { await window.silasErr?.openExternal() } finally { ext.disabled = false } }; row.append(ext) }
   if (proxyCfg === 'error' || proxyCfg === 'possible') { const pr = makeEl('button', '', tr('err.checkProxy')); pr.type = 'button'; pr.onclick = () => window.silasErr?.checkProxy(); row.append(pr) }
   mm.append(row)
   // The certificate bypass: not on the first screen but in "Details", and only through a second screen with a repeated confirmation (see main/cert-exceptions.ts)
@@ -74,5 +80,5 @@
     if (this3 && q.get('x') === '1') { const rr = makeEl('button', 'link', tr('cert.risk.open')); rr.type = 'button'; rr.onclick = showRisk; dd.append(rr) }
     mm.append(dd)
   }
-  if (nameText) mm.append(makeEl('div', 'code', `${nameText} (${code})`))
+  if (nameText && !http) mm.append(makeEl('div', 'code', `${nameText} (${code})`))
 })()

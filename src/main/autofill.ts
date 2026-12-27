@@ -1,3 +1,4 @@
+import { INTERNAL_PAGE_ARG } from './internal-page'
 // Autofill: a dropdown under the field (saved logins, personal data, "suggest a strong password").
 //
 // WHY THIS IS OUR LAYER OVER THE TAB AND NOT AN ELEMENT IN THE PAGE. Everything inserted into the site's DOM is visible to the site's script:
@@ -11,14 +12,17 @@
 //  - personal data bound to ANOTHER profile is never offered; passwords of other profiles come as a separate
 //    signed group and only by choice (a shared vault: no silent substitution between profiles);
 //  - the host is taken from the sender frame's address, not from what the page sent.
-import { WebContentsView, ipcMain, type BaseWindow, type WebContents } from 'electron'
+import { WebContentsView, type BaseWindow, type WebContents, type WebFrameMain } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { CH } from '../shared/ipc'
 import { tr } from '../shared/i18n'
-import { passwordHost, type Passwords, type PersonalLook } from './passwords'
+import { passwordFrameOrigin, type Passwords, type PersonalLook } from './passwords'
 import type { Tabs } from './tabs'
 import type { Profiles } from './profiles'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
+import { destroyWindowView } from './layer'
 
 interface Item { id: string; text: string; under: string; mark: string }
 interface Target { wc: WebContents; profile: number; host: string; kind: 'password' | 'email' | 'tel' | 'nick'; fresh: boolean; x: number; y: number; w: number; h: number }
@@ -42,33 +46,34 @@ export class Autofill {
     private permitted: () => boolean, private say: (tt: string) => void,
   ) {
     this.profileByTab = (wc) => this.tabList.tabProfile(wc) ?? 0
-    ipcMain.on(CH.autofillFocus, (e, dd: unknown) => this.onFocus(e.sender, e.senderFrame?.url ?? '', dd))
-    ipcMain.on(CH.autofillHide, (e) => { if (this.target && e.sender === this.target.wc && !this.cursorOver) this.hide() })
-    ipcMain.on(CH.autofillReply, (e, token: unknown, okFlag: unknown) => {
+    onWindowIpc(win, CH.autofillFocus, (e, dd: unknown) => this.onFocus(e.sender, e.senderFrame, dd))
+    onWindowIpc(win, CH.autofillHide, (e) => { if (this.target && e.sender === this.target.wc && !this.cursorOver) this.hide() })
+    onWindowIpc(win, CH.autofillReply, (e, token: unknown, okFlag: unknown) => {
       if (typeof token !== 'string') return
       const zz = this.awaitingReply.get(token); if (!zz) return
       this.awaitingReply.delete(token); zz(okFlag === true)
       void e
     })
-    ipcMain.on(CH.autofillOver, (e, above: unknown) => { if (this.ownItem(e.sender)) this.cursorOver = above === true })
-    ipcMain.on(CH.autofillReady, (e) => { if (this.ownItem(e.sender)) { this.ready = true; this.send() } })
-    ipcMain.on(CH.autofillChoice, (e, id: unknown) => { if (this.ownItem(e.sender) && typeof id === 'string') void this.chosenOne(id) })
+    onWindowIpc(win, CH.autofillOver, (e, above: unknown) => { if (this.ownItem(e.sender)) this.cursorOver = above === true })
+    onWindowIpc(win, CH.autofillReady, (e) => { if (this.ownItem(e.sender)) { this.ready = true; this.send() } })
+    onWindowIpc(win, CH.autofillChoice, (e, id: unknown) => { if (this.ownItem(e.sender) && typeof id === 'string') void this.chosenOne(id) })
     const was = tabList.onSelect
     tabList.onSelect = () => { was?.(); this.hide() }
     // window blur right after showing is the layer itself taking window focus; we give it 400 ms, otherwise the list vanishes before it appears
     win.on('blur', () => { if (!this.cursorOver && Date.now() - this.shown > 400) this.hide() })
     win.on('resize', () => this.hide())
+    onWindowDispose(win, () => { if (this.timer) clearTimeout(this.timer); this.timer = null; this.target = null; this.items = []; for (const reply of this.awaitingReply.values()) reply(false); this.awaitingReply.clear(); const v = this.view; this.view = null; destroyWindowView(win, v) })
   }
 
   private ownItem(wc: WebContents): boolean { return !!this.view && wc === this.view.webContents }
 
-  private onFocus(wc: WebContents, url: string, dd: unknown): void {
+  private onFocus(wc: WebContents, frame: WebFrameMain | null, dd: unknown): void {
     if (!this.tabList.owns(wc) || !this.permitted()) return
     const oo = dd as { kind?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown; fresh?: unknown; empty?: unknown } | null
     if (!oo || typeof oo !== 'object') return
     const kind = oo.kind
     if (kind !== 'password' && kind !== 'email' && kind !== 'tel' && kind !== 'nick') return
-    const host = passwordHost(url)
+    const host = passwordFrameOrigin(wc, frame)
     const profile = this.profileByTab(wc)
     if (!host || profile <= 0) return
     const numberVal = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -105,10 +110,10 @@ export class Autofill {
   }
 
   private create(): WebContentsView {
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
     v.webContents.on('will-navigate', (e) => e.preventDefault())
-    v.webContents.loadFile(join(__dirname, '../startpage/autofill.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/autofill.html')).href).catch(() => {})
     return v
   }
 
@@ -153,10 +158,15 @@ export class Autofill {
     })
   }
 
-  private async paste(wc: WebContents, text: string, kk: { what: 'current' | 'password'; n?: number }): Promise<boolean> {
-    wc.focus()
-    if (!(await this.command(wc, kk))) return false
-    await wc.insertText(text)
+  private currentTarget(cc: Target): boolean {
+    return !cc.wc.isDestroyed() && this.permitted() && this.tabList.owns(cc.wc) && this.profileByTab(cc.wc) === cc.profile && passwordFrameOrigin(cc.wc, cc.wc.mainFrame) === cc.host
+  }
+
+  private async paste(cc: Target, text: string, kk: { what: 'current' | 'password'; n?: number }): Promise<boolean> {
+    if (!this.currentTarget(cc)) return false
+    cc.wc.focus()
+    if (!(await this.command(cc.wc, kk)) || !this.currentTarget(cc)) return false
+    await cc.wc.insertText(text)
     return true
   }
 
@@ -165,30 +175,30 @@ export class Autofill {
     this.hide()
     if (!cc || cc.wc.isDestroyed()) return
     // The page may have moved to another site while the list hung: we give data only to the SAME host
-    if (passwordHost(cc.wc.getURL()) !== cc.host) return
+    if (!this.currentTarget(cc)) return
     const [type, ...tail] = id.split(':')
     const remainder = tail.join(':')
     if (type === 'p') {
       const password = this.passwords.password(cc.profile, cc.host, remainder)
-      if (password) cc.wc.send(CH.passwordFillChannel, { login: remainder, password })
+      if (password) cc.wc.send(CH.passwordFillChannel, { login: remainder, password, origin: cc.host })
     } else if (type === 'c') {
       const [prof, ...ll] = tail
       const loginName = ll.join(':')
       const foreign = Number(prof)
       if (!Number.isInteger(foreign) || foreign === cc.profile) return
       const password = this.passwords.password(foreign, cc.host, loginName)
-      if (password) cc.wc.send(CH.passwordFillChannel, { login: loginName, password })
+      if (password) cc.wc.send(CH.passwordFillChannel, { login: loginName, password, origin: cc.host })
     } else if (type === 'l') {
-      await this.paste(cc.wc, remainder, { what: 'current' })
+      await this.paste(cc, remainder, { what: 'current' })
     } else if (type === 'i') {
       const zz = this.passwords.personalOnes().find((x) => x.id === remainder)
       // We don't fill in anything bound to another profile, even if the id is guessed: the check is here, not only at display time
-      if (zz && (zz.profile === undefined || zz.profile === cc.profile)) await this.paste(cc.wc, zz.value, { what: 'current' })
+      if (zz && (zz.profile === undefined || zz.profile === cc.profile)) await this.paste(cc, zz.value, { what: 'current' })
     } else if (id === 'g') {
       const password = this.passwords.generate()
       // Password confirmation fields are filled with the same value: otherwise the sign-up form complains that the passwords don't match
       let n = 0
-      while (n < 4 && await this.paste(cc.wc, password, { what: 'password', n })) n++
+      while (n < 4 && await this.paste(cc, password, { what: 'password', n })) n++
       if (n > 0) {
         // Remember: when the form is submitted this password saves itself (bridge-passwords.ts), the user neither saw nor typed it
         this.passwords.rememberGeneration(cc.wc.id, cc.host, password)

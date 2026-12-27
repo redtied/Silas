@@ -1,0 +1,45 @@
+SILAS / macOS
+Installation and troubleshooting / Установка и устранение ошибок
+
+ENGLISH
+
+1. Open the DMG for your Mac: arm64 for Apple silicon, x64 for Intel.
+2. Drag Silas into Applications, eject the disk image, then open Silas from Applications.
+3. If macOS cannot verify the developer, close the warning. Open System Settings > Privacy & Security, scroll down to Security and select Open Anyway next to Silas. Confirm only if you downloaded Silas from the official release page and trust the download.
+
+Silas currently uses an ad-hoc app signature. It is not signed with an Apple Developer ID or notarized by Apple. The publisher warning is expected; a damaged-app or malware warning is not.
+
+If Silas says it is damaged or will not start:
+- Check that you downloaded the correct architecture and that the download finished. Download a fresh copy from the official release page if necessary. Do not ignore a malware warning.
+- To verify the DMG, open Terminal, type "hdiutil verify " (with a trailing space), drag the downloaded DMG into Terminal, then press Return.
+- To compare its SHA-256 with the checksum on the release page, type "shasum -a 256 ", drag the DMG into Terminal, then press Return. If the hashes differ, discard the download.
+- After copying Silas into Applications, check the installed bundle:
+  codesign --verify --deep --strict --verbose=2 /Applications/Silas.app
+  If this reports an error, reinstall from the verified DMG. Do not re-sign an unknown or damaged copy yourself.
+- If verification succeeds but Silas still does not start, try:
+  open -a Silas
+  Use the per-app approval above if requested. If the error persists, report the exact error, macOS version and chip to the project. Do not disable Gatekeeper or change system-wide security settings.
+
+РУССКИЙ
+
+1. Открой DMG для своего Mac: arm64 для Apple Silicon, x64 для Intel.
+2. Перетащи Silas в «Программы» (Applications), извлеки образ и запусти Silas из «Программ».
+3. Если macOS не может проверить разработчика, закрой предупреждение. Открой «Системные настройки» > «Конфиденциальность и безопасность», прокрути до раздела безопасности и нажми «Всё равно открыть» (Open Anyway) рядом с Silas. Подтверждай запуск только если скачал Silas с официальной страницы релизов и доверяешь файлу.
+
+У Silas пока локальная подпись ad-hoc, без сертификата Apple Developer ID и нотариализации Apple. Предупреждение о неизвестном разработчике ожидаемо; сообщение о повреждении приложения или вредоносном ПО не является нормой.
+
+Если macOS пишет, что Silas повреждён или не запускается:
+- Проверь архитектуру и полноту загрузки. При необходимости скачай DMG заново с официальной страницы релизов. Не игнорируй предупреждение о вредоносном ПО.
+- Для проверки образа открой Терминал, введи "hdiutil verify " (с пробелом в конце), перетащи скачанный DMG в Терминал и нажми Enter.
+- Для сверки SHA-256 с контрольной суммой на странице релиза введи "shasum -a 256 ", перетащи DMG в Терминал и нажми Enter. Если суммы не совпадают, не используй этот файл.
+- После копирования Silas в «Программы» проверь приложение командой:
+  codesign --verify --deep --strict --verbose=2 /Applications/Silas.app
+  Если проверка выдаёт ошибку, переустанови приложение из проверенного DMG. Не переподписывай неизвестную или повреждённую копию.
+- Если проверка прошла, но приложение не запускается, попробуй:
+  open -a Silas
+  При необходимости подтверди запуск только Silas через настройки, как указано выше. Если ошибка сохраняется, сообщи проекту её точный текст, версию macOS и модель процессора. Не отключай Gatekeeper и не меняй защиту всей системы.
+
+Official releases / Официальные релизы:
+https://github.com/redtied/Silas/releases/latest
+Apple's instructions / Инструкция Apple:
+https://support.apple.com/en-us/102445

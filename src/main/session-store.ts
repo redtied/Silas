@@ -19,6 +19,7 @@ export class SessionObj {
   private file = join(app.getPath('userData'), 'session.json')
   private dd: File = {}
   private timer: ReturnType<typeof setTimeout> | undefined
+  shouldKeep: (id: number) => boolean = () => true
 
   constructor() {
     try { if (existsSync(this.file)) this.dd = renameLegacyKeys(JSON.parse(readFileSync(this.file, 'utf8'))) } catch { this.dd = {} }
@@ -26,7 +27,7 @@ export class SessionObj {
   }
 
   lastTimeWindows(): WindowRecord[] { return Array.isArray(this.dd.windows) ? this.dd.windows : [] }
-  rememberWindows(list: WindowRecord[]): void { this.dd.windows = list; this.defer() }
+  rememberWindows(list: WindowRecord[]): void { this.dd.windows = list.filter(w => this.shouldKeep(w.profileNumber)); this.defer() }
   profileTabsList(id: number): ProfileTabs | undefined {
     const vv = this.dd.profiles?.[String(id)]
     return vv && Array.isArray(vv.urls) ? vv : undefined
@@ -56,6 +57,7 @@ export class SessionObj {
   rememberTabs(profiles: Record<number, ProfileTabs>): void {
     this.dd.profiles = { ...(this.dd.profiles ?? {}) }
     for (const [id, vv] of Object.entries(profiles)) {
+      if (!this.shouldKeep(Number(id))) { delete this.dd.profiles[id]; continue }
       // The scroll taken at close lives while the address list is the same; if it changed it is stale and is discarded
       const previous = this.dd.profiles[id]
       this.dd.profiles[id] = previous?.sleep && JSON.stringify(previous.urls) === JSON.stringify(vv.urls) ? { ...vv, sleep: previous.sleep } : vv
@@ -64,11 +66,21 @@ export class SessionObj {
   }
   // The window was closed: we save the same as on sleep (address, title, scroll of each tab), also to disk so it survives a restart
   rememberProfileOnClose(id: number, tabList: { url: string; title: string; x: number; y: number }[], active: number): void {
-    if (!tabList.length) return
+    if (!tabList.length || !this.shouldKeep(id)) return
     this.dd.profiles = { ...(this.dd.profiles ?? {}), [String(id)]: { urls: tabList.map((vv) => vv.url), active, sleep: tabList.map((vv) => ({ title: vv.title, x: vv.x, y: vv.y })) } }
     this.defer()
   }
-  forgetProfile(id: number): void { if (this.dd.profiles) delete this.dd.profiles[String(id)]; this.defer() }
+  forgetProfile(id: number): void {
+    if (this.dd.profiles) delete this.dd.profiles[String(id)]
+    if (Array.isArray(this.dd.windows)) this.dd.windows = this.dd.windows.filter(w => w.profileNumber !== id)
+    this.defer()
+  }
+
+  pruneProfiles(): void {
+    for (const id of Object.keys(this.dd.profiles ?? {})) if (!this.shouldKeep(Number(id))) this.forgetProfile(Number(id))
+    if (Array.isArray(this.dd.windows)) this.dd.windows = this.dd.windows.filter(w => this.shouldKeep(w.profileNumber))
+    this.writeNow()
+  }
 
   /**
    * PANIC: forget the tabs of all profiles and write that to disk NOW, not deferred. A deferred write after

@@ -18,6 +18,7 @@ export function solanaProvider(bridge: string, initialAddress: string): void {
   const standardListeners: Array<(dd: { accounts: unknown[] }) => void> = []
   let address = initialAddress || ''
   let connected = !!address
+  const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
   // --- base58 and base64 without dependencies ---
   const ALPH = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
@@ -50,7 +51,7 @@ export function solanaProvider(bridge: string, initialAddress: string): void {
 
   // --- bridge to main ---
   const ask = (method: string, par: unknown[]): Promise<Record<string, unknown>> => new Promise((done, miss) => {
-    const uid = 's' + ++number + '-' + Math.random().toString(36).slice(2)
+    const uid = 's' + ++number + '-' + randomToken()
     const reply = (e: Event): void => {
       window.removeEventListener(bridge + uid, reply as EventListener)
       let rr: { result?: Record<string, unknown>; error?: { code: number; message: string } } = {}

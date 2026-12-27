@@ -3,12 +3,14 @@
 // So the menu is a separate transparent WebContentsView that on a chip click is added AT THE VERY TOP of the
 // contentView over the whole window area (the backdrop catches a click outside the menu and closes it), and on close
 // is REMOVED via removeChildView, not hidden with css: a hidden view would keep intercepting clicks on the page.
-import { WebContentsView, ipcMain, type BaseWindow } from 'electron'
+import { WebContentsView, type BaseWindow } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type MenuAction } from '../shared/ipc'
-import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
+import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import type { Profiles } from './profiles'
 import type { Tabs } from './tabs'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 export class Menu {
   private view: WebContentsView | null = null
@@ -20,11 +22,12 @@ export class Menu {
   // There are several windows, and IPC handlers are shared: we open the menu only on a click from the header of ITS OWN window, otherwise it would open in all
   constructor(private win: BaseWindow, private profiles: Profiles, private tabList: Tabs, private ui: Electron.WebContents,
     private external: { busyByOthers(): number[]; newWindow(id: number): void }) {
-    ipcMain.on(CH.openMenu, (e) => { if (e.sender === this.ui) this.open() })
-    ipcMain.on(CH.menuClose, (e) => { if (this.ownItem(e.sender)) this.close() })
-    ipcMain.on(CH.menuAction, (e, a: MenuAction) => { if (this.ownItem(e.sender)) this.action(a) })
+    onWindowIpc(win, CH.openMenu, (e) => { if (e.sender === this.ui) this.open() })
+    onWindowIpc(win, CH.menuClose, (e) => { if (this.ownItem(e.sender)) this.close() })
+    onWindowIpc(win, CH.menuAction, (e, a: MenuAction) => { if (this.ownItem(e.sender)) this.action(a) })
     // Switching a tab or profile closes the menu
     tabList.onSelect = () => this.close()
+    onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.isOpen = false; destroyWindowView(win, v) })
   }
 
   private ownItem(wc: Electron.WebContents): boolean { return !!this.view && wc === this.view.webContents }
@@ -38,7 +41,7 @@ export class Menu {
     // Esc while focus is in the menu (the menu page also listens, but this is more reliable with a page not yet loaded)
     v.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); this.close() } })
     this.watchdog = new Watchdog(v.webContents, 'menu', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/menu.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/menu.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
 
@@ -82,6 +85,7 @@ export class Menu {
     const tabs: Record<number, number> = {}
     for (const p of this.profiles.all()) tabs[p.id] = this.tabList.tabCount(p.id)
     this.view?.webContents.send(CH.menuState, {
+      features: this.tabList.featureSettings(),
       profiles: this.profiles.all(), activeId: this.tabList.activeProfileId(), avatarsUrl: this.profiles.avatarsUrl(), tabs, elsewhere: this.external.busyByOthers(),
     })
   }

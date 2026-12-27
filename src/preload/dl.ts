@@ -1,13 +1,13 @@
 // Bridge of the downloads panel (a separate transparent view over the tab). The page has nothing else.
 import { contextBridge, ipcRenderer } from 'electron'
 import { attachLayerLeave, withReport } from './layer'
-import { CH, type DownloadsApi, type DownloadsState, type DownloadAction } from '../shared/ipc'
+import { CH, type DownloadsApi, type DownloadsState, type DownloadAction, type DownloadScope } from '../shared/ipc'
 import type { Theme } from '../shared/theme'
 import { applyTheme } from '../shared/theme-apply'
 
 const api: DownloadsApi = {
   onState: (cb) => { const dd = withReport(cb); ipcRenderer.on(CH.downloadsState, (_e, s: DownloadsState) => dd(s)) },
-  action: (a: DownloadAction) => ipcRenderer.send(CH.downloadsAction, a),
+  action: (a: DownloadAction, scope: DownloadScope) => ipcRenderer.send(CH.downloadsAction, a, scope),
 }
 contextBridge.exposeInMainWorld('silasDl', api)
 

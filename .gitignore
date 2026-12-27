@@ -17,7 +17,7 @@ release/
 CLAUDE.md
 .claude/
 
-# Помощник ВПН: качается скриптом (npm run vendor) с проверкой sha256, в репозитории ему делать нечего
+# Helper: built from pinned source and checked by npm run vendor; generated binaries stay out of git.
 vendor/
 tools/comments/.work
 release-test/
@@ -43,3 +43,11 @@ release-n19/
 release-n20/
 release-n21/
 release-n22/
+release-n23/
+/release-*/
+/.test-build/
+/design/silas-web*/
+/ROADMAP.md
+/RELEASE-AUDIT.md
+
+/.silas-dev-runtime/

@@ -11,6 +11,7 @@ import { ipcMain, type WebContents } from 'electron'
 import { CH } from '../shared/ipc'
 import { tr } from '../shared/i18n'
 import type { Windows } from './windows'
+import type { Settings } from './settings'
 
 interface Size { w: number; h: number }
 const POLL_THRESHOLD = 1200
@@ -23,10 +24,11 @@ export class Synchronizer {
   private listener: ((e: Electron.Event, i: Electron.InputEvent) => void) | null = null
   private navigation: ((e: Electron.Event, url: string) => void) | null = null
 
-  constructor(private windows: Windows) {
+  constructor(private windows: Windows, private settings: Settings) {
     ipcMain.on(CH.toggleSync, (e) => {
       const okFlag = this.windows.bySender(e.sender)
       if (!okFlag) return
+      if (!this.settings.enabled('sync')) return
       if (!this.windows.hasPro()) { okFlag.say(tr('sync.needPro')); return }
       if (this.leadingWindow === okFlag) { this.disable(); okFlag.say(tr('sync.off')); return }
       this.enable(okFlag as unknown as { tabList: { agentPage(): WebContents | undefined } })
@@ -37,6 +39,8 @@ export class Synchronizer {
   private pages(): WebContents[] {
     return this.windows.list.map((oo) => oo.tabList.agentPage()).filter((w): w is WebContents => !!w && !w.isDestroyed())
   }
+
+  featuresChanged(): void { if (!this.settings.enabled('sync')) this.disable() }
 
   private enable(win: { tabList: { agentPage(): WebContents | undefined } }): void {
     this.disable()

@@ -93,6 +93,18 @@ export function signIt(isPrivate: Uint8Array, eh: Omit<Event, 'id' | 'sig'>): Ev
   return { ...eh, id: toHex(uid), sig: toHex(signature) }
 }
 
+/** Verify the signed content and timestamp, not just the relay's claimed author. */
+export function verifyEvent(event: Event): boolean {
+  try {
+    if (!/^[0-9a-f]{64}$/.test(event.id) || !/^[0-9a-f]{64}$/.test(event.pubkey) || !/^[0-9a-f]{128}$/.test(event.sig) ||
+      !Number.isSafeInteger(event.created_at) || !Number.isSafeInteger(event.kind) || typeof event.content !== 'string' ||
+      !Array.isArray(event.tags) || !event.tags.every((tag) => Array.isArray(tag) && tag.every((field) => typeof field === 'string'))) return false
+    const serial = JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content])
+    const hash = createHash('sha256').update(serial, 'utf8').digest()
+    return toHex(hash) === event.id && schnorr.verify(fromHex(event.sig), hash, fromHex(event.pubkey))
+  } catch { return false }
+}
+
 /** A relay is wss only (and ws to loopback: so you can run one yourself for testing). */
 export function relayType(aa: string): boolean {
   try {

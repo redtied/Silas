@@ -1,0 +1,99 @@
+<a id="en"></a>
+
+# Data and network services
+
+[Русский](#ru)
+
+This document describes Silas's implementation and external services. It is not a guarantee of anonymity or a substitute for service providers' privacy notices.
+
+## Local data
+
+Profiles, settings, history, cookies and site storage live on your device. New saved site passwords are bound to the exact scheme, hostname and port. Old hostname-only records are retained for manual copy and deletion, not autofill; re-enter and save on the intended origin to establish a verified binding. Profiles use separate Electron partitions. The system's secure storage protects saved secrets where supported; it does not encrypt the entire profile directory. On Linux, Silas refuses the insecure basic_text fallback; a supported system keyring is required for secret storage. Full backups can contain active sessions. Keep the backup and its password separately. A settings-only backup is not a session or credential export; it is authenticated to this installation and can contain private profile names and settings. A verified full restore replaces the active profile namespace and retains the previous data in a separate local rollback directory. The old password manager and history are not silently attached to incoming profiles. Legacy archives without authenticated metadata cannot be restored by this version.
+
+Current release builds and the normal source launcher enable Chromium’s native cookie encryption using the OS key store. On first opening an existing data folder, Silas asks before switching it to encryption. New or rewritten cookies are encrypted; untouched old records may remain plaintext until rewritten, and older unencrypted binaries must not reopen the data folder. Back up before upgrading. Other site storage is not encrypted by this feature.
+
+Temporary profiles are scheduled for deletion before their first tab opens. After a crash, cleanup retries on the next launch. Normal file deletion is not guaranteed secure physical erasure, and downloads outside the profile folder remain on disk.
+
+Download history metadata is stored using the system vault and separated by profile. Clearing history or deleting a profile does not erase the file saved to the user-selected download folder. Legacy unbound encrypted proxy passwords cannot be reused for a different or unverifiable endpoint: re-enter the password for that exact proxy if requested. An unavailable or corrupt vault fails closed rather than sending credentials or falling back to a direct connection. Previously written diagnostic logs may contain old URL data; changing this version does not retroactively erase those logs.
+
+Keep your Silas account number private. The Windows portable build stores its data beside the outer executable; secrets protected by an OS account may not transfer to another device.
+
+Camera and microphone permissions are separate. Embedded foreign sites cannot inherit a site's permission, and geolocation is unavailable in this build. Protection cannot prevent a site from collecting information the user explicitly shares.
+
+## Connections
+
+- Websites and search engines receive the requests you initiate.
+- Update checks contact the selected endpoint (GitHub Releases by default). You can disable them in settings.
+- The ad blocker can download filtering lists from its upstream sources.
+- Optional search suggestions send typed text to the selected search engine. Suggestions are off by default; when enabled, only the current tab with an applied profile route can request them, without cookies, referrer or following redirects. Suggestions are discarded when the tab/profile changes.
+- Privacy mode refuses application-level TLS certificate exceptions. In other modes, an explicit temporary exception is limited to the exact HTTPS endpoint, certificate and eligible error in that profile. Fatal, revoked and unknown errors are refused.
+- Proxy and VPN network setup and explicitly requested diagnostic checks can contact external services. WireGuard configurations serve the selected profile through wireproxy. Test routing and failover for your own configuration.
+- IP checks explicitly selected by the user contact `https://api64.ipify.org?format=json` through the selected saved or explicitly chosen direct route, without profile cookies or page contents. ipify sees the connection exit IP. Country, if available, is approximated locally using the optional [DB-IP Country Lite](https://db-ip.com) database (CC BY 4.0, monthly release). City, ISP, timezone and reputation are not supplied. No database or IP lookup is downloaded automatically during startup. The separate direct DNSBL check sends reversed IPv4 to configured resolvers and blacklist zones; results never establish clean reputation. Diagnostic reports stay in the current UI session and never change profile settings or prove every request’s route.
+- Page translation sends text to the selected translation provider. AI requests send necessary page content to the configured model provider; separate chat panels use the services you sign in to.
+- WalletConnect and Nostr are external app services. The account device-list sync contacts Nostr relays directly for Account refreshes and device-management actions, even if a profile is protected. Background refreshes are rate-limited and redrawing the page does not itself trigger a new request. Device name and OS are encrypted, but a relay can observe the account-derived public identifier, time and connection IP. Once the optional Pro chat is opened, its direct relay connection can remain active while the feature, sign-in and entitlement are active. Turning the feature off or signing out closes its connections.
+- Pro purchases use the configured activation service. Order and payment information necessary to issue and verify a license is exchanged with that service. Issued keys can be verified locally.
+
+Browser-level update and filter requests and other app services do not necessarily use a selected profile proxy. WalletConnect uses a separate SDK relay; new connections and account access are blocked in protected profiles because the SDK relay is not routed through the selected profile. Account addresses require explicit per-site consent, and locally stored WalletConnect session credentials use the system vault. Do not treat other active direct-profile or global app services as tunneled. A profile proxy is not a system-wide VPN. The HTTPS diagnostic reports one observed exit IP, not a proof of routing for all browser activity.
+
+All profiles use native Chromium rendering and the native browser identity. Canvas, WebGL, platform, User-Agent, languages, hardware values, screen and time zone are not substituted. High-entropy metadata restrictions are observable. Websites can still identify a device or account; diagnostic results are not guarantees of anonymity.
+
+Privacy mode limits several high-risk browser capabilities using Permissions-Policy and removes outgoing high-entropy User-Agent Client Hints. A Service Worker can receive native basic Client Hints without high-entropy values. SharedWorker can expose additional native data when enabled. The optional Disable SharedWorker setting in Privacy (off by default) disables that feature through Blink; Strict site isolation also disables it. Dedicated and service workers remain available. For an already opened profile the effective setting is pinned until Silas restarts; the header indicates a pending restart. A fresh profile uses its saved setting on first open. Internal profile diagnostics measure only the internal tab, not every website, transport or worker. Profile settings are a preview, not proof of what another site receives.
+
+Privacy mode limits outgoing cross-origin Referer headers to the origin and suppresses HTTPS-to-HTTP referrers. It caps weak document referrer defaults while preserving stricter site defaults. The Privacy page preload additionally limits cross-origin document.referrer to the genuine source origin, or an empty value under Strict site isolation, even for an explicitly permissive link. This read-time JavaScript restriction is observable and is not an immutable engine-wide guarantee. Same-origin referrers remain usable. A locally generated/offline Service Worker response can skip the network Permissions-Policy; the page preload separately limits access to high-entropy UA metadata rather than inventing values. Other unprotected contexts and engine-level data remain limitations.
+
+Silas does not claim that Chromium, websites, external providers or system logs are invisible. TLS, hardware and network characteristics can still identify a session.
+
+The [project website](https://redtied.github.io/Silas/en.html#website-data) has a separate data notice. For security concerns, see [SECURITY.md](SECURITY.md).
+
+---
+
+A Windows loopback check showed that localStorage was partitioned by top-level site, but a first-party cookie with SameSite=None remained available to an embedded cross-site frame both over HTTP and through its script. Silas does not claim general third-party cookie blocking. The current supported Electron session API does not expose a per-profile native third-party cookie blocking preference; a network-only cookie filter would not prevent the embedded document from reading existing cookies. An optional per-profile Strict site isolation switch in Privacy (off by default) blocks foreign-origin embedded frames and network subresources, including cross-origin redirects, and preserves ordinary top-level website navigation. It combines native frame/navigation controls, CSP and the existing network guard; it is broader than cookie blocking, may break embedded sign-in/payment/video or CDN resources and background services, and does not guarantee isolation for every engine feature or network protocol. Disable the switch to restore ordinary compatibility.
+
+<a id="ru"></a>
+
+# Данные и сетевые службы
+
+[English](#en)
+
+Документ описывает устройство Silas и внешние сервисы. Это не гарантия анонимности и не замена политик подключённых сервисов.
+
+## Локальные данные
+
+Профили, настройки, история, cookies и данные сайтов хранятся на устройстве. Новые сохранённые пароли привязаны к точному протоколу, имени сайта и порту. Старые записи только по имени сайта сохранены для ручного копирования и удаления, но не подставляются автоматически; повторно введи и сохрани пароль на нужном источнике. У каждого профиля отдельный раздел Electron. Секреты защищены системным хранилищем там, где оно доступно; папка профиля целиком не шифруется. В Linux Silas отказывается от небезопасного варианта basic_text; для сохранения секретов нужен поддерживаемый системный менеджер ключей. Полная резервная копия может содержать действующие сессии. Храни файл и пароль отдельно. Копия настроек не является экспортом сессий или учётных данных: она привязана к этой установке и может содержать личные имена и настройки профилей. Проверенное полное восстановление заменяет активные данные профилей, сохраняя прежние в отдельной локальной папке для отката. Старые пароли менеджера и история не привязываются к восстановленным профилям. Старые архивы без подтверждённой подлинности метаданных эта версия не восстанавливает.
+
+Текущая конфигурация сборки и обычный запуск исходника включают нативное шифрование cookies Chromium через системное хранилище. При первом открытии старой папки требуется явное согласие на переход. Новые и перезаписанные cookies шифруются; старые нетронутые записи могут оставаться открытыми до перезаписи. Не открывай папку старой сборкой без шифрования; перед переходом сделай резервную копию. Другое хранилище сайтов этим механизмом не шифруется.
+
+Для временного профиля очистка резервируется до открытия первой вкладки. После аварийного завершения она повторяется при следующем запуске. Обычное удаление файлов не гарантирует физического стирания данных; файлы, скачанные за пределы папки профиля, остаются на диске.
+
+Метаданные истории загрузок хранятся через системное защищённое хранилище отдельно по профилям. Очистка истории или удаление профиля не стирают файл, сохранённый в выбранную пользователем папку загрузок. Старые зашифрованные пароли прокси без подтверждённой привязки нельзя использовать для другого или непроверенного адреса: при необходимости повторно введите пароль для точного прокси. При недоступном или повреждённом хранилище подключение блокируется вместо передачи пароля или прямого подключения. Ранее записанные диагностические журналы могут содержать старые URL; новая версия не стирает такие журналы задним числом.
+
+Номер Silas даёт доступ к аккаунту. Не размещай его в публичных отчётах и на скриншотах. Портативная сборка Windows сохраняет данные рядом со своим внешним EXE. Секреты, защищённые учётной записью ОС, могут не перенестись на другое устройство.
+
+Разрешения камеры и микрофона разделены. Чужие вложенные сайты не наследуют доступ основного сайта. Геолокация в этой сборке недоступна. Защита не может предотвратить передачу данных, которые человек сам разрешил предоставить.
+
+## Подключения
+
+- Сайты и поисковые системы получают запросы, которые ты отправляешь.
+- Проверка обновлений обращается к настроенному источнику (по умолчанию GitHub Releases). Её можно отключить в настройках.
+- Блокировщик может загружать списки фильтрации из их источников.
+- Поисковые подсказки отправляют ввод выбранному поисковику. По умолчанию они выключены. При включении запросы идут только из текущей вкладки с готовым маршрутом профиля, без cookies, Referer и следования перенаправлениям. При смене вкладки или профиля подсказки сбрасываются.
+- В режиме Privacy исключения TLS не предоставляются. В других режимах временное исключение после явного подтверждения ограничено конкретным HTTPS-адресом, сертификатом и допустимой ошибкой в данном профиле. Отозванные, критические и неизвестные ошибки не разрешаются.
+- Настройка сети прокси и VPN и проверки по явному действию пользователя могут обращаться к внешним службам. Конфигурации WireGuard применяются к выбранному профилю через wireproxy. Работу подключения и поведение при обрыве нужно проверять отдельно для своей конфигурации.
+- Проверка IP только по явному действию пользователя обращается к `https://api64.ipify.org?format=json` через выбранный сохранённый маршрут или явно выбранное прямое подключение, без cookies профиля и содержимого страниц. ipify видит выходной IP. Примерная страна, если доступна, определяется локально по дополнительной базе [DB-IP Country Lite](https://db-ip.com) (CC BY 4.0, ежемесячный выпуск). Город, провайдер, часовой пояс и репутация недоступны. При запуске база и проверка IP автоматически не загружаются. Отдельная прямая DNSBL-проверка отправляет обратную запись IPv4 настроенным резолверам и зонам чёрных списков; результат не доказывает чистую репутацию. Отчёт остаётся в текущем интерфейсе, не меняет настройки профиля и не доказывает маршрут всех запросов.
+- Для перевода страниц текст передаётся выбранному переводчику. ИИ-запросы отправляют необходимые для действия данные поставщику модели; отдельные панели чатов работают с выбранными сервисами.
+- WalletConnect и Nostr являются внешними сервисами приложения. Синхронизация списка устройств обращается к ретрансляторам Nostr напрямую при обновлении раздела «Аккаунт» и управлении устройствами, даже если активный профиль защищён прокси. Частота фоновых обновлений ограничена, перерисовка раздела сама по себе не запускает новый запрос. Название устройства и ОС шифруются, но ретрансляторы видят публичный идентификатор аккаунта, время и IP подключения. После открытия отдельного чата Pro прямое подключение к ретрансляторам может оставаться активным, пока включена функция, выполнен вход и действует Pro. Выключение функции или выход из аккаунта закрывают подключения чата.
+- Для покупки Pro используется настроенный сервис активации. Данные заказа и платежа, необходимые для выдачи и проверки лицензии, обрабатываются этим сервисом. Уже выданный ключ браузер проверяет локально.
+
+Запросы обновлений и фильтров и другие службы приложения не обязательно используют прокси выбранного профиля. WalletConnect использует отдельный ретранслятор SDK; новые подключения и доступ к аккаунту в защищённом профиле блокируются, поскольку этот ретранслятор не использует маршрут выбранного профиля. Адрес кошелька выдаётся с отдельного согласия для сайта, сессионные данные шифруются системным хранилищем. Другие активные прямые профили и общие службы нельзя считать подключёнными к туннелю. Прокси профиля не заменяет общесистемный VPN. HTTPS-диагностика показывает один наблюдавшийся выходной IP, а не доказывает маршрутизацию всей активности браузера.
+
+Все профили используют нативную отрисовку Chromium и нативные параметры браузера. Canvas, WebGL, платформа, User-Agent, языки, параметры устройства, экран и часовой пояс не подменяются. Ограничения дополнительных метаданных доступны для обнаружения. Сайты могут идентифицировать устройство или аккаунт; результаты диагностики не гарантируют анонимности.
+
+Режим приватности ограничивает ряд чувствительных возможностей браузера через Permissions-Policy и удаляет исходящие высокоэнтропийные User-Agent Client Hints. Service Worker получает базовые нативные Client Hints без высокоэнтропийных значений. Включённый SharedWorker может получать дополнительные нативные данные. Отдельная настройка «Отключить SharedWorker» в Privacy (по умолчанию выключена) нативно отключает эту возможность через Blink; строгая изоляция также отключает её. Dedicated Worker и Service Worker остаются доступны. Для уже открытого профиля активная настройка сохраняется до перезапуска Silas; в шапке показывается необходимость перезапуска. Новый профиль использует сохранённую настройку при первом открытии. Внутренняя диагностика измеряет значения только во внутренней вкладке, а не на всех сайтах, в сети и Worker. Настройки профиля являются предпросмотром, а не доказательством того, что получает другой сайт.
+
+Режим приватности ограничивает исходящий межсайтовый заголовок Referer источником (origin) и убирает его при переходе с HTTPS на HTTP. Слабая политика Referer документа ограничивается, более строгая политика сайта сохраняется. Загрузчик страницы Privacy дополнительно ограничивает межсайтовый document.referrer фактическим origin источника, а в строгой изоляции пустым значением, даже у ссылки с явно разрешающей политикой. Это наблюдаемое ограничение чтения в JavaScript, а не неотменяемая гарантия на уровне всего движка. Внутри одного origin реферер сохраняется. Локальный или офлайн-ответ Service Worker может обойти сетевой Permissions-Policy; загрузчик страницы отдельно ограничивает доступ к высокоэнтропийным UA-метаданным без подмены значений. Другие незащищённые контексты и данные движка остаются ограничением.
+
+В локальном тесте Windows localStorage разделён по верхнеуровневым сайтам, но cookies с SameSite=None по-прежнему доступны встроенному чужому сайту в HTTP и JavaScript. Полная блокировка сторонних cookies не заявляется. В Privacy есть отдельный переключатель «Строгая изоляция сайтов», по умолчанию выключен. Он блокирует встроенные страницы и HTTP/WS-ресурсы других origin, в том числе сторонние перенаправления, но сохраняет переход на другой сайт в основной вкладке. Это шире блокировки cookies: могут перестать работать встроенный вход, оплата, видео, CDN и фоновые сервисы. После выключения возвращается обычная совместимость. Механизм не гарантирует полную изоляцию всех функций движка и протоколов.
+
+Silas не обещает скрыть все особенности Chromium, системы, сетевых подключений или действия сторонних сервисов. TLS, характеристики оборудования и сети могут помочь распознать сессию.
+
+[Сайт проекта](https://redtied.github.io/Silas/#website-data) имеет отдельное описание обработки данных. О проблемах безопасности можно сообщить приватно по инструкции [SECURITY.md](SECURITY.md#ru).

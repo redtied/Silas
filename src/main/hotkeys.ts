@@ -143,7 +143,6 @@ function card(nn: Record<string, string>): Map<string, Action> {
 
 // true means the key is ours and must be swallowed; false means leave as is
 export function handleKey(i: Input, dd: KeyActions): boolean {
-  if (process.env.SILAS_KEYS_DEBUG && i.type === 'keyDown') console.log('[keys]', JSON.stringify({ code: i.code, ctrl: i.control, meta: i.meta, alt: i.alt, shift: i.shift, rep: i.isAutoRepeat, combo: shortcutFrom(i) }))
   if (i.type !== 'keyDown' || (i.meta && !isMac)) return false
   const ss = shortcutFrom(i)
   if (!ss) return false

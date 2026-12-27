@@ -199,15 +199,17 @@ function bulkOnes() {
     : button(tr('man.del'), () => { S.willConfirm = true; bottom() }, 'danger')
 
   // The linking check: two profiles from one IP are one person to a site, and no fingerprint saves that
-  const checkIpAction = button(tr('man.ipCheck'), async (e) => {
+  const directIds = S.data.lines.filter(p => S.chosenOne.has(p.id) && !p.proxy).map(p => p.id)
+  const checkIpAction = button(directIds.length ? tr('man.ipCheckDirect') : tr('man.ipCheck'), async (e) => {
     e.currentTarget.disabled = true
     say(tr('man.ipChecking', { n: String(S.chosenOne.size) }))
-    const rr = await bridge.managerCheckIpCall(ids())
+    const rr = await bridge.managerCheckIpCall(ids(), directIds)
     S.ip = rr
     say(ipResult(rr))
     await load()
   }, 'choice')
 
+  if (directIds.length) checkIpAction.title = tr('sprof.directCheckDisclosure')
   return [bill, sleepIt, field_, group, run2.el, proxyCfg, checkIpAction, deleteIt, detach]
 }
 
@@ -225,6 +227,7 @@ function ipResult(rr) {
   const noProxy = records.filter(([, zz]) => zz.noProxy)
   if (noProxy.length > 1) parts.push(tr('man.ipNoProxy', { n: String(noProxy.length) }))
   if (broken.length) parts.push(tr('man.ipFail', { n: String(broken.length), err: broken[0][1].error || '' }))
+  if(records.some(([,zz])=>zz.ok))parts.push(tr('diagnostic.unverified'))
   return parts.join(' — ')
 }
 

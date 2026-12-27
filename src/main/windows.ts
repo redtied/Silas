@@ -5,9 +5,9 @@
 import { app, BaseWindow, WebContentsView, screen, session, webContents, type WebContents } from 'electron'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CH } from '../shared/ipc'
+import { pathToFileURL } from 'node:url'
+import { CH, type ProfileInput } from '../shared/ipc'
 import { tr } from '../shared/i18n'
-import { checkProxy } from './proxycheck'
 import { HEADER_HEIGHT, PLATE_HEIGHT, TAB_ROW_HEIGHT, MAC_TABS_HEIGHT } from '../shared/tokens'
 import { Tabs, NO_PROFILE, type SleepingTabs } from './tabs'
 import { Menu } from './menu'
@@ -20,7 +20,8 @@ import { AddressTips } from './address-suggestions'
 import type { Downloads } from './downloads'
 import { SettingsWindow } from './settings-window'
 import type { Profiles } from './profiles'
-import type { Secrets } from './secrets'
+import { proxySecretBinding, type Secrets } from './secrets'
+import { markExplicitDeletion } from './one-time'
 import type { Library } from './proxies'
 import type { Settings } from './settings'
 import type { SessionObj } from './session-store'
@@ -30,16 +31,18 @@ import type { SilasAccount } from './silas-account'
 import type { CertificateExceptions } from './cert-exceptions'
 import type { Permissions } from './permissions'
 import { hostFrom, type SiteRules } from './site-rules'
+import { localHtmlAddress } from './system-address'
 import type { Extensions } from './extensions'
 import { AiPanel } from './ai-panel'
 import { SidePanel } from './side-panel'
 import { ExtensionPopup } from './extension-popup'
+import { disposeWindowResources } from './window-lifetime'
 import type { Passwords } from './passwords'
 import type { History } from './history'
 
 export interface Shared { downloads: Downloads; profiles: Profiles; secrets: Secrets; library: Library; settings: Settings; sess: SessionObj; themes: Themes; account: SilasAccount; exceptions: CertificateExceptions; permissions: Permissions; rules: SiteRules; extensions: Extensions; passwords: Passwords; history: History
   /** VPN inside a profile (main/vpn.ts): a tunnel in its own process, out comes a local SOCKS5 for this profile */
-  vpn?: { profilePort(nameText: string, profile: number): Promise<number>; halt(profile: number): void; list(): Array<{ nameText: string }> }
+  vpn?: { profilePort(nameText: string, profile: number): Promise<number>; halt(profile: number): void; list(): Array<{ nameText: string }>; live(): Array<{ profile:number; nameText:string; port:number }> }
   /** Profile wallet (main/wallet.ts): what the page starts with if the wallet is on */
   wallet?: { state(profile: number): { linked: boolean; address: string; networkId: string } }
   /** What to do BEFORE panic (hotkeys: "close everything at once"). Panic exits via app.exit, and before-quit will not happen. */
@@ -90,7 +93,12 @@ export class SilasWindow {
         // `this.ui.webContents.isDestroyed()` fails on undefined: that very crash of the whole app.
         const wc = this.ui?.webContents
         if (wc && !wc.isDestroyed()) wc.send(CH.state, { ...s, windowProfiles: windows.profilesOfOtherWindows(this) })
-        if (s.activeProfileId !== this.lastProfile) { this.lastProfile = s.activeProfileId; windows.writeList() }
+        this.addressTips2?.invalidateIfStale()
+        if(s.activeProfileId!==this.lastProfile){
+          this.lastProfile=s.activeProfileId
+          this.aiPanel?.invalidateProfile();this.extensionsPanel?.invalidateProfile();this.extensionPopup?.invalidateProfile()
+          windows.writeList()
+        }
       },
       { main: () => windows.main() === this, startProfile: opts.startProfile, downloads: oo.downloads, exceptions: oo.exceptions, permissions: oo.permissions, rules: oo.rules, extensions: oo.extensions, passwords: oo.passwords, history: oo.history, beforePanic: oo.beforePanic, askRule: (url, id, dd) => this.askRule(url, id, dd), access: () => oo.account.signedIn(), busyInOther: (id) => windows.goToProfileWindow(this, id), busy2: (id) => { const vv = windows.profileOwner(id); return !!vv && vv !== this },
         liveTabsOutside: (id) => windows.list.some((other) => other !== this && other.tabList.hasLiveTabs(id)),
@@ -99,8 +107,7 @@ export class SilasWindow {
       hasWindowUnderCursor: (profile) => windows.hasWindowUnder(this, profile),
       // The VPN tunnel is a Pro feature: when Pro ends no new tunnel comes up (the profile stays fail-closed: its pages do not open, they never go direct)
       vpnNames: () => oo.vpn?.list().map((zz) => zz.nameText) ?? [],
-      vpnExitWait: (profile) => windows.waitTunnelExit(profile),
-      vpn: { profilePort: async (name, profile) => { await windows.proReady; if (!windows.hasPro()) throw new Error(tr('m.bridge-pro.proFeature')); const port = await oo.vpn!.profilePort(name, profile); const check = windows.noteTunnelExit(profile, port); windows.setExitCheck(profile, check); return port }, halt: (profile) => oo.vpn?.halt(profile) }, wallet: oo.wallet })
+      vpn: { profilePort: async (name, profile) => { await windows.proReady; if (!windows.hasPro()) throw new Error(tr('m.bridge-pro.proFeature')); return oo.vpn!.profilePort(name, profile) }, halt: (profile) => oo.vpn?.halt(profile) }, wallet: oo.wallet })
     this.tabList.attachHeader(this.ui.webContents)
     // Extensions for the header: what is ACTUALLY loaded into the active profile's partition, plus its pins.
     // We compute here, not in tabs: partitions and profiles are the window's concern, tabs need not know about them.
@@ -141,6 +148,7 @@ export class SilasWindow {
     this.aiPanel = new AiPanel(this.win, this.tabList, oo.settings)
     this.aiPanel.onContext = showIt
     this.tabList.toggleAiPanel = () => this.aiPanel.toggle()
+    this.tabList.onProfileBoundary = id => { this.aiPanel.invalidateProfile(id); this.extensionsPanel.invalidateProfile(id); this.extensionPopup.invalidateProfile(id) }
     this.extensionsPanel = new SidePanel(this.win, this.tabList, oo.settings, oo.extensions)
     this.extensionsPanel.onContext = showIt
     this.extensionsPanel.pinned2 = () => oo.profiles.pinnedExtensions(this.tabList.profileForPanel())
@@ -150,7 +158,7 @@ export class SilasWindow {
     this.tabList.toggleExtensionPanel = async (uid) => { this.aiPanel.close(); await this.extensionsPanel.open(uid) }
     this.tabList.toggleChat = async () => { this.aiPanel.close(); await this.extensionsPanel.toggleChat2() }
     // The chat button in the header appears only with live Pro: without it there is no chat, and a decoy button is not needed there
-    this.tabList.chatForHeader = () => (windows.hasPro() ? { unread: windows.chatUnread() } : undefined)
+    this.tabList.chatForHeader = () => (windows.hasPro() && oo.settings.enabled('chat') ? { unread: windows.chatUnread() } : undefined)
     this.extensionsPanel.say = (tt) => this.say(tt)
     // The wallet tab exists only if the wallet is on for THIS profile (wallet.ts: enabled per profile)
     this.extensionsPanel.walletPresent = () => !!oo.profiles.find(this.tabList.profileForPanel())?.wallet
@@ -195,7 +203,7 @@ export class SilasWindow {
     for (const ev of ['focus', 'blur', 'minimize', 'restore', 'show', 'hide'] as const) this.win.on(ev as 'focus', () => windows.reportActivity())
     // Closing is asynchronous: tabs must be taken down with scroll. So we cancel the first 'close' and destroy the window ourselves when everything is saved
     this.win.on('close', (e) => { if (this.closing) return; e.preventDefault(); void windows.closeWindow(this) })
-    void this.ui.webContents.loadFile(join(__dirname, '../renderer/index.html')).then(() => {
+    void this.ui.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/index.html')).href).then(() => {
       // Without a profile (a normal launch): one neutral start page, no partitions, no proxies, no network. With a profile (a new window) its tabs.
       if (this.tabList.activeProfileId() === NO_PROFILE) this.tabList.create()
       // The moved-out tab: exactly it alone, at its own address and with its own scroll. The profile's other tabs stayed in the
@@ -284,8 +292,8 @@ export class SilasWindow {
       for (const vv of children) {
         const wc = vv.webContents
         if (!wc || wc.isDestroyed()) { strange = true; lines.push('the window has a view with a destroyed page'); continue }
-        if (!vv.getVisible()) { strange = true; lines.push('hidden view ' + wc.getURL().slice(-40)); }
-        if (wc.isCrashed()) { strange = true; lines.push('crashed page ' + wc.getURL().slice(-40)) }
+        if (!vv.getVisible()) { strange = true; lines.push('hidden view '+String(wc.id)); }
+        if (wc.isCrashed()) { strange = true; lines.push('crashed view '+String(wc.id)) }
       }
       if (this.tabList.reattachActive()) { strange = true; lines.push('the active tab was not among the window views: putting it back') }
       this.layout2(); this.tabList.layout(this.uiHeight)
@@ -329,25 +337,6 @@ export class Windows {
 
   // Whether Pro is live and how many unread in chat. Supplied by index.ts AFTER windows are created: the license and chat there
   // are created later than windows, and the side panel and header need this only during operation, not when building a window.
-  // The exit address shown in the header (the chip) must be the REAL exit of the tunnel that is up now, not a number remembered from some earlier check of another config
-  // (the owner saw an address that was not the VPN's). Once per tunnel port we ask ip-api THROUGH the tunnel and write the result into the profile.
-  private checkedPorts = new Map<number, number>()
-  private exitChecks = new Map<number, Promise<void>>()
-  /** Resolves when the exit country of the profile's VPN tunnel is known (or the check gave up): a tab must not load a page before its time zone and geolocation are right. */
-  waitTunnelExit(profile: number): Promise<void> { return this.exitChecks.get(profile) ?? Promise.resolve() }
-  setExitCheck(profile: number, p: Promise<void>): void { this.exitChecks.set(profile, p) }
-  async noteTunnelExit(profile: number, port: number): Promise<void> {
-    if (this.checkedPorts.get(profile) === port) return
-    this.checkedPorts.set(profile, port)
-    try {
-      const px = this.shared.profiles.find(profile)?.proxy
-      if (!px || px.type !== 'vpn') return
-      // The tunnel's first seconds are flaky (the handshake may still be settling): three tries, because the first page waits for this answer to get its time zone.
-      let rr = await checkProxy(px, null, `socks5://127.0.0.1:${port}`)
-      for (let k = 0; k < 2 && !(rr.ok && rr.geo); k++) { await new Promise((r) => setTimeout(r, 1500)); rr = await checkProxy(px, null, `socks5://127.0.0.1:${port}`) }
-      if (rr.ok && rr.geo) { this.shared.profiles.writeGeo(profile, rr.geo); for (const oo of this.list) oo.tabList.refreshState() }
-    } catch { this.checkedPorts.delete(profile) }
-  }
   hasPro: () => boolean = () => false
   /** Resolves when the first license check has finished: before it hasPro() is false for everyone, and a VPN tab must not be refused because of that. */
   proReady: Promise<unknown> = Promise.resolve()
@@ -421,10 +410,10 @@ export class Windows {
   // A link from the system (messenger, email, a second launch with an address): we do not silently open it in the "last active" one (that is a work account). If there is a site rule,
   // we open there; otherwise the overlay "which profile?" with a "remember for the domain" box.
   linkFromSystem(url: string, rules: SiteRules): void {
-    const hh = hostFrom(url); if (!hh) return
+    const hh = hostFrom(url); if (!hh && !localHtmlAddress(url)) return
     const oo = this.focused()
     if (!this.shared.account.signedIn()) { this.pendingLink = url; return }
-    const rr = rules.profileFor(hh)
+    const rr = hh ? rules.profileFor(hh) : undefined
     if (rr && this.shared.profiles.find(rr.profileNumber)) { this.openLinkInProfile(rr.profileNumber, url, oo); oo.show(); return }
     oo.show(); oo.choice.open({ profileNumber: null, section: '', element: url })
   }
@@ -471,7 +460,7 @@ export class Windows {
     let oo: SilasWindow
     try { oo = new SilasWindow(this, opts) } catch (e) {
       // The constructor failed halfway: the system already showed the window, and the user sees an empty frame. We write the cause to diag.log (before it was lost).
-      try { appendFileSync(join(app.getPath('userData'), 'diag.log'), `${new Date().toISOString()} the window was not built: ${e instanceof Error ? e.stack ?? e.message : String(e)}\n`) } catch { /* diagnostics must not fail */ }
+      try { appendFileSync(join(app.getPath('userData'), 'diag.log'), `${new Date().toISOString()} the window was not built (constructor error)\n`) } catch { /* diagnostics must not fail */ }
       for (const bb of BaseWindow.getAllWindows()) if (!this.list.some((hh) => hh.win === bb) && !bb.isDestroyed()) bb.destroy() // we remove the empty half-built frame
       throw e
     }
@@ -631,9 +620,9 @@ export class Windows {
     if (this.list.length > 0) this.writeList()
     if (this.first === oo) this.first = this.list[0] ?? null
     if (this.lastFocused === oo) this.lastFocused = this.list[0] ?? null
+    disposeWindowResources(oo.win) // removes exact IPC listeners and closes every owned overlay before destroying the window
+    oo.downloadsPanel.destroy()
     oo.tabList.destroy()
-    oo.aiPanel.destroy() // otherwise its views (header and site) would stay alive without a window
-    oo.extensionsPanel.destroy()
     oo.extensionPopup.destroy()
     for (const v of [oo.ui]) { try { v.webContents.close() } catch { /* already */ } }
   }
@@ -655,31 +644,81 @@ export class Windows {
   createProfile(name: string, mode?: Parameters<Tabs['createProfile']>[1]): number { return this.focused().tabList.createProfile(name, mode) }
   /** The proxy check passed: the tabs of this profile in ALL windows stop hanging on an error (see Tabs.proxyCheckedWorking) */
   async proxyChecked(profile: number): Promise<void> { await Promise.all(this.list.map((oo) => oo.tabList.proxyChecked(profile))) }
+  async proxySettingsChanged(profile: number): Promise<void> {
+    const owner = this.profileWindows(profile)[0]
+    if (owner) await owner.tabList.proxySettingsChanged(profile, this.live().includes(profile))
+    else await this.focused().tabList.proxySettingsChanged(profile, false)
+  }
   openProfilePanel(id?: number, fresh = false, section = 'account'): void { this.focused().tabList.openProfilePanel(id, fresh, section) }
   openManager(): void { this.focused().tabList.openManager() }
   openSettings(section = 'account', element?: string): void { this.focused().tabList.openSettings(section, element) }
-  // A profile edit restarts ITS tabs, in the window where the profile lives
-  saveProfile(vv: Parameters<Tabs['saveProfile']>[0], bySaving?: (id: number) => void): string | null {
-    const target = (vv.id !== undefined ? this.profileOwner(vv.id) : undefined) ?? this.focused()
-    const error = target.tabList.saveProfile(vv, bySaving)
-    if (error || vv.id === undefined) return error
-    // The profile may be open in one more window (a moved-out tab): the tabs there must be brought up anew too, otherwise that window
-    // would stay with the old fingerprint and the old proxy, i.e. with a leak the user already considers closed.
-    for (const oo of this.profileWindows(vv.id)) if (oo !== target) oo.tabList.restartProfile(vv.id)
+  // Validate a draft first, quiesce every old view and close its route, then
+  // atomically persist endpoint-bound credentials before publishing metadata.
+  async saveProfile(vv: ProfileInput): Promise<string | null> {
+    const profiles=this.shared.profiles,secrets=this.shared.secrets
+    let prepared:ReturnType<Profiles['prepareForm']>
+    try{prepared=profiles.prepareForm(vv)}catch{return tr('m.profiles.saveTransactionFailed')}
+    if(typeof prepared==='string')return prepared
+    const id=prepared.draft.id,previous=prepared.previous
+    const target=(previous?this.profileOwner(id):undefined)??this.focused()
+    if(!profiles.beginEdit(id))return tr('m.profiles.saveBusy')
+    const affected=previous?this.profileWindows(id):[]
+    const prior=secrets.captureProxyCredential(id)
+    const before=proxySecretBinding(previous?.proxy),after=proxySecretBinding(prepared.draft.proxy)
+    let change:string|null|undefined
+    if(after&&typeof vv.proxyPassword==='string')change=vv.proxyPassword||null
+    else if(previous&&before!==after)change=null
+    // A brand new non-auth proxy has no former credential; it need not depend
+    // on a keyring. Existing endpoint changes do require a durable tombstone.
+    if(!previous&&change===null)change=undefined
+    let committed=false,quiesced=false,published=false,rollbackSafe=true
+    let expected=prior
+    try {
+      if(change!==undefined)secrets.assertWritable()
+      if(previous){
+        quiesced=true
+        for(const oo of affected)oo.tabList.quiesceProfile(id)
+        // The focused/owner window also closes a dormant session's route.
+        await target.tabList.gateProfileEdit(id)
+      }
+      if(change!==undefined){
+        await secrets.commitChanges(id,{proxyPassword:change},prepared.draft.proxy)
+        committed=true;expected=secrets.captureProxyCredential(id)
+      }
+      profiles.commitForm(prepared);published=true
+    }catch{
+      if(committed&&!published){
+        try{await secrets.restoreProxyCredential(id,prior,expected)}
+        catch{rollbackSafe=false;if(!previous)markExplicitDeletion(id,prepared.draft.seed)}
+      }
+      if(rollbackSafe){
+        profiles.endEdit(id)
+        if(quiesced)for(const oo of affected)try{oo.tabList.restartProfile(id)}catch{}
+      }
+      // A failed rollback is deliberately left locked and gated until restart;
+      // bound credential lookup also prevents a mismatched endpoint authenticating.
+      return tr(rollbackSafe?'m.profiles.saveTransactionFailed':'m.profiles.saveRollbackBlocked')
+    }
+    profiles.endEdit(id)
+    try{
+      if(previous)for(const oo of affected)oo.tabList.restartProfile(id)
+      else target.tabList.selectProfile(id)
+    }catch{return tr('m.profiles.savedReopenRequired')}
     return null
   }
   // All windows where this profile is active or lives in the background
   profileWindows(id: number): SilasWindow[] { return this.list.filter((oo) => oo.tabList.activeProfileId() === id || oo.tabList.windowProfiles().includes(id)) }
   // We delete in the owner window; if the profile was active there, the window switches to a free profile (not busy in another window)
-  async deleteProfile(id: number): Promise<void> {
+  async deleteProfile(id: number): Promise<boolean> {
     // In all windows, not just the owner: a deleted profile must not stay alive with tabs in a second window
     const all = this.profileWindows(id)
     const vv = all[0] ?? this.focused()
-    await vv.tabList.deleteProfile(id) // the profile itself, secrets and partition are deleted by one window
-    for (const oo of all.slice(1)) oo.tabList.removeProfileTabs(id) // the others simply close its tabs
+    return vv.tabList.deleteProfile(id, () => {
+      for (const oo of all.slice(1)) oo.tabList.removeProfileTabs(id)
+    })
   }
-  proxyCredentials(wc: WebContents | null): { user: string; pass: string } | null {
-    for (const oo of this.list) { const uu = oo.tabList.proxyCredentials(wc); if (uu) return uu }
+  proxyCredentials(wc: WebContents | null, info: { isProxy: boolean; host: string; port: number }): { user: string; pass: string } | null {
+    for (const oo of this.list) { const uu = oo.tabList.proxyCredentials(wc, info); if (uu) return uu }
     return null
   }
   startActive(): WebContents | null { return this.focused().tabList.startActive() }

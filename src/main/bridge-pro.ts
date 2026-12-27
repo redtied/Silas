@@ -28,11 +28,12 @@ export function attachPro(
   vpn: Vpn, scripts: Scripts, api: LocalApi, chat: Chat,
   // Running a scenario in the ACTIVE page of the window whose settings were used: the window knows its tab, the bridge does not
   runScript: (from: WebContents, nameText: string) => Promise<{ ok: true; reply: string } | { error: string }>,
+  chatEnabled: () => boolean = () => true,
 ): void {
   const isOurs = (e: IpcMainInvokeEvent) => signedIn() && (e.senderFrame?.url ?? '').split(/[?#]/)[0] === PAGE
   const chatOne = (e: IpcMainInvokeEvent) => {
     const u = (e.senderFrame?.url ?? '').split(/[?#]/)[0]
-    return signedIn() && (u === PAGE || u === CHAT_PAGE)
+    return signedIn() && chatEnabled() && (u === PAGE || u === CHAT_PAGE)
   }
   const empty: LicenseState = { status: 'free', until: null, hasCheck: false, strangeDate: false }
   const foreign: PurchaseState = { configuredOk: false, purchaseOrder: null, error: 'source' }
@@ -105,7 +106,9 @@ export function attachPro(
   // The private key goes out in exactly one way: "copy nsec", and even that via the clipboard in main, not in the reply
   ipcMain.handle(CH.chatState, async (e) => {
     if (!chatOne(e)) return null
-    if (await isProVpn()) void chat.connect()
+    // Settings state and redraw are read-only; only entering the chat panel
+    // establishes the relay connection (explicit contact actions can also connect).
+    if ((e.senderFrame?.url ?? '').split(/[?#]/)[0] === CHAT_PAGE && await isProVpn() && chatOne(e)) void chat.connect()
     return chat.state()
   })
   ipcMain.handle(CH.chatKey, async (e) => (chatOne(e) && (await isProVpn()) ? chat.createKey() : { error: 'source' }))

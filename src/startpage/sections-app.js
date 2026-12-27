@@ -8,6 +8,21 @@ const START_LOOK_FACTORY = () => ({ start: { display: { mark: true, caption: tru
 const LANGUAGE_LABELS = { ru: 'Русский', en: 'English' }
 const MOTIF_LABELS = { signs: tr('sapp.glyphField'), galaxy: tr('sapp.galaxy2'), rain: tr('sapp.memoryDump'), net: tr('sapp.noAnimation') }
 const APP_SECTIONS = {
+  features: {
+    header2: tr('features.title'), under: () => tr('features.subtitle'),
+    bodyData() {
+      const switches = S.settings.features || (S.settings.features = {})
+      const item = (id) => line(tr('features.' + id), tr('features.' + id + 'Hint'), switchEl(switches[id] !== false, (enabled) => {
+        switches[id] = enabled
+        bridge.setSettings({ features: { [id]: enabled } })
+      }))
+      return [
+        block(tr('features.ai'), tr('features.aiHint'), ...['claude', 'gpt', 'agent'].map(item)),
+        block(tr('features.tools'), tr('features.toolsHint'), ...['translation', 'sync', 'chat'].map(item)),
+        block('', tr('features.profileTools')),
+      ]
+    },
+  },
   // ---------------- Search ----------------
   search: {
     header2: tr('hotkey.group.find'), under: () => tr('sapp.appSettings'),
@@ -78,7 +93,15 @@ const APP_SECTIONS = {
 
       // Page translation. A privacy decision, so it lives HERE and not among conveniences: the page text goes to
       // a server, and the user chooses it. We keep the fields in S: the section is redrawn after every action.
-      const pp = S.translation || { server: '', key: '', language: 'ru' }
+      const pp = S.translation || { server: 'https://translate.google.com', key: '', language: 'ru' }
+      let savedProvider = 'custom'
+      try {
+        const host = new URL(pp.server).hostname
+        if (host === 'translate.google.com' || host === 'translate.googleapis.com') savedProvider = 'google'
+        else if (host === 'deepl.com' || host.endsWith('.deepl.com')) savedProvider = 'deepl'
+      } catch { /* an empty address disables the custom service */ }
+      const provider = S.translationProvider || savedProvider
+      const providerP = dropdown([['google', 'Google Translate'], ['deepl', 'DeepL API'], ['custom', tr('app.trCustom')]], provider, (value) => { S.translationProvider = value; void refresh() })
       const fieldP = (key, was, signature, widthPx) => {
         const i = makeEl('input', 'field'); i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false
         i.placeholder = signature; i.style.width = widthPx
@@ -89,17 +112,18 @@ const APP_SECTIONS = {
       const statP = makeEl('div', 'status', S.translationStatus || '')
       const languageP = dropdown([['ru', tr('sapp.russian')], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español'], ['zh', '中文'], ['uk', tr('sapp.ukrayinska')], ['tr', 'Türkçe']], S.translationLanguage !== undefined ? S.translationLanguage : (pp.language || 'ru'), (v) => (S.translationLanguage = v))
       const translationBlock = block(tr('app.tr'), tr('app.trHint'),
-        line(tr('app.trServer'), tr('app.trVia'), fieldP('translationServer', pp.server || '', tr('app.trServerPh'), '280px')),
-        line(tr('app.trKey'), '', fieldP('translationKey', pp.key || '', tr('app.trKeyPh'), '180px')),
+        line(tr('app.trService'), tr('app.trVia'), providerP.el),
+        ...(provider === 'custom' ? [line(tr('app.trServer'), '', fieldP('translationServer', pp.server || '', tr('app.trServerPh'), '280px'))] : []),
+        ...(provider !== 'google' ? [line(tr('app.trKey'), '', fieldP('translationKey', pp.key || '', tr('app.trKeyPh'), '180px'))] : []),
         line(tr('app.trLang'), '', languageP.el,
           button(tr('app.trSave'), async () => {
             const okFlag = await bridge.translationSetCall({
-              server: S.translationServer !== undefined ? S.translationServer : (pp.server || ''),
-              key: S.translationKey !== undefined ? S.translationKey : (pp.key || ''),
+              server: provider === 'google' ? 'https://translate.google.com' : provider === 'deepl' ? 'https://api.deepl.com' : S.translationServer !== undefined ? S.translationServer : (pp.server || ''),
+              key: provider === 'google' ? '' : S.translationKey !== undefined ? S.translationKey : (pp.key || ''),
               language: S.translationLanguage !== undefined ? S.translationLanguage : (pp.language || 'ru'),
             })
             S.translationStatus = okFlag ? tr('app.trSaved') : tr('app.trBad')
-            if (okFlag) { S.translationServer = undefined; S.translationKey = undefined; S.translationLanguage = undefined }
+            if (okFlag) { S.translationServer = undefined; S.translationKey = undefined; S.translationLanguage = undefined; S.translationProvider = undefined }
             S.translation = await bridge.translationSettingsCall()
             await refresh()
           }, 'main')),
@@ -149,7 +173,7 @@ const APP_SECTIONS = {
         await refresh()
       }, 'choice')
 
-      const blocks = [block(tr('imp.title'), tr('imp.body'),
+      const blocks = [block(tr('imp.title'), tr('privacy.importBody'),
         line(tr('imp.pickRow'), tr('imp.pickHint'), select),
         line(tr('imp.pasteRow'), tr('imp.pasteHint'), paste),
         field_,
@@ -243,11 +267,33 @@ const APP_SECTIONS = {
       const nn = S.settings.newProfile
       const options = [['', tr('sapp.noProxy')], ...S.lib.map((zz) => [String(zz.id), `${zz.name} · ${zz.host}:${zz.port}`])]
       const byDefault = line(tr('sapp.defaultProxyNewProfiles'), tr('sapp.optionalProfileCopiesWhenCreated'), dropdown(options, nn.proxyLibraryId !== undefined ? String(nn.proxyLibraryId) : '', (v) => { nn.proxyLibraryId = v === '' ? undefined : +v; bridge.setSettings({ newProfile: { proxyLibraryId: v === '' ? null : +v } }) }).el)
+      const routeKey=zz=>JSON.stringify([zz.id,zz.type,zz.host,zz.port,zz.login??'',zz.password])
+      S.libChecks??=new Map()
+      const currentReport=zz=>{const check=S.libChecks.get(zz.id);return check?.key===routeKey(zz)?check.result:null}
+      const runCheck=async(e, rows, input)=>{
+        if(S.libChecking)return
+        const my=S.startUp,pending={}, b=e.currentTarget,label=b.textContent
+        S.libChecking=pending;b.disabled=true;b.textContent=tr('sapp.checking')
+        const captured=rows.map(zz=>({id:zz.id,key:routeKey(zz)}))
+        try {
+          const result=await bridge.proxyCheckCall(input)
+          if(S.startUp!==my||S.libChecking!==pending)return
+          for(const row of captured) {
+            const now=S.lib.find(zz=>zz.id===row.id)
+            if(now&&routeKey(now)===row.key) S.libChecks.set(row.id,{key:row.key,result:'all' in input?result.results?.[row.id]??{ok:false}:result})
+          }
+        } catch { if(S.startUp===my&&S.libChecking===pending)for(const row of captured)S.libChecks.set(row.id,{key:row.key,result:{ok:false}}) }
+        finally {
+          if(S.libChecking===pending){S.libChecking=null;b.disabled=false;b.textContent=label;if(S.startUp===my&&S.section==='library')await refresh()}
+        }
+      }
       const st = (zz) => {
-        const s = makeEl('span', 'dot'); 
-        if (zz.ok === true) s.textContent = tr('sapp.ms', { n: zz.geo ? zz.geo.ms : '' })
-        else if (zz.ok === false) { s.className = 'dot bad'; s.textContent = tr('sapp.notResponding') }
-        else { s.className = 'dot net'; s.textContent = tr('sapp.notChecked') }
+        const s = makeEl('span', 'dot net')
+        const report=currentReport(zz)
+        if(report?.ok&&report.diagnostic) s.textContent=tr('diagnostic.report',{ip:report.diagnostic.ip,ms:report.diagnostic.ms})+' · '+tr('diagnostic.unverified')
+        else if(report){s.className='dot bad';s.textContent=report.error||tr('sapp.notResponding')}
+        else if(zz.ok!==undefined&&zz.ok!==null)s.textContent=tr('diagnostic.previous')
+        else s.textContent=tr('sapp.notChecked')
         return s
       }
       const table = makeEl('table', 'table')
@@ -263,23 +309,18 @@ const APP_SECTIONS = {
         }
         const address = makeEl('td', 'adr', `${zz.host}:${zz.port}`); address.title = zz.password ? tr('sapp.passwordSavedEncrypted') : ''
         const ss = makeEl('td'); ss.append(st(zz)); const kk = makeEl('td'); kk.append(hh)
-        // Checking one entry: the result is written to the library, the row is redrawn
-        const pr = button(tr('sapp.check'), async (e) => {
-          const b = e.currentTarget; b.disabled = true; b.textContent = tr('sapp.checking')
-          const oo = await bridge.proxyCheckCall({ libraryId: zz.id })
-          if (!oo.ok) { b.textContent = oo.error.slice(0, 40); b.title = oo.error; setTimeout(refresh, 3000) } else await refresh()
-        }, 'choice')
-        const kp = makeEl('td'); kp.append(pr)
-        rr.append(makeEl('td', '', zz.name), address, makeEl('td', '', zz.geo ? zz.geo.countryCode : '—'), ss, makeEl('td', '', String(zz.profiles)), kp, kk)
+        // Diagnostic responses are held only in this settings session, never saved as library defaults.
+        const pr = button(tr('sapp.check'),e=>runCheck(e,[zz],{libraryId:zz.id}),'choice')
+        const kp=makeEl('td');kp.append(pr)
+        const report=currentReport(zz)
+        const reportedCountry=report?.ok?report.diagnostic?.location?.countryCode:undefined
+        rr.append(makeEl('td','',zz.name),address,makeEl('td','',reportedCountry?reportedCountry+' · DB-IP Lite '+report.diagnostic.location.release:(!report&&zz.geo?.countryCode?zz.geo.countryCode+' · '+tr('diagnostic.previous'):'—')),ss,makeEl('td','',String(zz.profiles)),kp,kk)
         table.append(rr)
       }
       const atBottom = makeEl('div'); atBottom.style.cssText = 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap'
       atBottom.append(
         button(tr('sapp.importList'), () => { $('itext').value = ''; $('ierr').textContent = ''; $('iveil').classList.add('open'); $('itext').focus() }, 'main'),
-        button(tr('sapp.checkAll'), async (e) => {
-          const b = e.currentTarget; b.disabled = true; b.textContent = tr('sapp.checking')
-          await bridge.proxyCheckCall({ all: true }); await refresh()
-        }),
+        button(tr('sapp.checkAll'),e=>runCheck(e,[...S.lib],{all:true})),
       )
       const prev = S.warning
       const plate = prev ? (() => {
@@ -301,71 +342,15 @@ const APP_SECTIONS = {
 
   // ---------------- Fingerprint (shared values for NEW profiles) ----------------
   fingerprint: {
-    header2: tr('sapp.fingerprint'), under: () => tr('sapp.sharedValuesNewProfiles'),
-    // We pull the license here too: this section has two Pro features (the country template and bulk edit), and showing
-    // a lock to a user who HAS Pro is a lie to their face. Before, the lock was nailed on, with no check at all.
-    async prepare() { [S.options, S.faces] = await Promise.all([bridge.options(), bridge.proLicenseCall()]) },
+    header2: tr("hdr.mode.privacy"), under: () => tr("sapp.sharedValuesNewProfiles"),
+    async prepare() { S.faces = await bridge.proLicenseCall() },
     bodyData() {
       const nn = S.settings.newProfile
-      const set = (pp) => { Object.assign(nn, pp); bridge.setSettings({ newProfile: pp }) }
-      // Default values: ready options from pools of real combinations. "Random" means each new profile has its own.
-      const oo = S.options, fp = (nn.fp ??= {})
-      const saveFp = () => { const clean2 = { ...fp }; for (const kk of Object.keys(clean2)) if (clean2[kk] === undefined) delete clean2[kk]; nn.fp = clean2; bridge.setSettings({ newProfile: { fp: clean2 } }) }
-      const scr = oo.screens.filter((s, i, aa) => aa.findIndex((t) => t.width === s.width && t.height === s.height) === i)
-      const FIELDS = [
-        [tr('sapp.languages'), 'languages', oo.languages.map((ll, i) => [String(i), ll.join(', ')]), (v) => oo.languages[+v], (x) => oo.languages.findIndex((ll) => ll.join() === x.join()), false],
-        [tr('pv.screen'), 'screen', scr.map((s, i) => [String(i), `${s.width} × ${s.height}`]), (v) => ({ ...scr[+v] }), null, true],
-        [tr('sapp.cpuCores'), 'cores', oo.cores.map((n) => [String(n), String(n)]), (v) => +v, (x) => String(x), true],
-        [tr('sapp.memoryGb'), 'memory', oo.memory.map((n) => [String(n), String(n)]), (v) => +v, (x) => String(x), true],
-        [tr('sapp.graphicsCard'), 'gpu', oo.gpus.map((gg, i) => [String(i), gg]), (v) => +v, (x) => String(x), true],
-        [tr('pv.tz'), 'timezone', oo.timezones.map((tt) => [tt, tt]), (v) => v, (x) => x, false],
-      ]
-      const fpRows = FIELDS.map(([nameText, key, options, take, find, dangerous]) => {
-        const currentOne = fp[key] === undefined ? '' : key === 'screen' ? String(options.findIndex(([, tt]) => tt === `${fp.screen.width} × ${fp.screen.height}`)) : key === 'languages' ? String(find(fp.languages)) : String(find(fp[key]))
-        const vv = dropdown([['', tr('sapp.randomEachProfile')], ...options], currentOne, (v) => { fp[key] = v === '' ? undefined : take(v); saveFp() })
-        return line(nameText, dangerous ? tr('sapp.oneValueEveryNewProfile') : '', vv.el)
-      })
-      const modes = makeEl('div', 'password')
-      for (const [kk, tt] of [['privacy', tr('hdr.mode.privacy')], ['profiles', tr('hdr.mode.profiles')]]) modes.append(button(tt, () => { set({ mode: kk }); refresh() }, nn.mode === kk ? 'main' : ''))
-      // THE COUNTRY TEMPLATE BY DEFAULT. We do not add a separate field in settings: a template is exactly the three fingerprint values
-      // (language, zone, screen), and it simply puts them into the same "default values". So we also do not store the chosen country,
-      // and learn it back from the values: what matched is what we show in the list.
-      const hasProFlag = S.faces?.status === 'pro'
-      const templates = S.options?.templates ?? []
-      const template = (() => {
-        if (!hasProFlag || !templates.length) { const ss = makeEl('span', 'value'); ss.style.color = 'var(--dim-2)'; ss.append(padlock(), 'Pro'); return ss }
-        const matched2 = templates.find((sh) => sh.timezone === fp.timezone && fp.screen && sh.screen.width === fp.screen.width && sh.screen.height === fp.screen.height && fp.languages && sh.languages.join() === fp.languages.join())
-        return dropdown([['', tr('sapp.doNotApply')], ...templates.map((sh) => [sh.country, tr('sapp.text2', { nameText: sh.nameText, timezone: sh.timezone })])], matched2?.country ?? '', (v) => {
-          const sh = templates.find((x) => x.country === v)
-          if (!sh) { fp.languages = undefined; fp.timezone = undefined; fp.screen = undefined } // "Do not apply" removes exactly what the template set
-          else { fp.languages = [...sh.languages]; fp.timezone = sh.timezone; fp.screen = { ...sh.screen } }
-          saveFp(); refresh()
-        }).el
-      })()
-      const switchIt = (nameText, signature, key, extra) => line(nameText, signature, switchEl(nn[key], (vv) => { set({ [key]: vv }); if (extra) refresh() }))
-      const warn = makeEl('div', 'lock', tr('sapp.secChUaHeadersNo'))
-      const toAll = (() => {
-        const pl = makeEl('div', 'row'); const ll = makeEl('div', 'left')
-        // Bulk operations ALREADY work: they live in "All profiles", where you can see exactly whom you apply to. Here there was
-        // a dead button with a lock and the caption "license not connected yet": for a user with Pro it looked like deception.
-        ll.append(makeEl('div', 'nm', tr('sapp.applyAllProfiles')), makeEl('div', 'pod', hasProFlag
-          ? tr('sapp.bulkActionsAllProfilesTick')
-          : tr('sapp.bulkProfileEditingPartPro')))
-        const bb = hasProFlag ? button(tr('sapp.openAllProfiles'), () => bridge.openManager()) : (() => { const kk = button('', () => {}, ''); kk.disabled = true; kk.append(padlock(), 'Pro'); return kk })()
-        pl.append(ll, bb); return pl
-      })()
       return [
-        block(tr('sapp.defaultMode'), tr('sapp.newProfileTakesTheseValues'),
-          line(tr('sapp.fingerprintMode'), '', modes), line(tr('tpl.title'), tr('sapp.readyMadeSetsPerCountry'), template)),
-        block(tr('sapp.defaultValues'), tr('sapp.newProfileAntidetectModeGets'), ...fpRows),
-        block(tr('sapp.matchingProxy'), '',
-          switchIt(tr('sapp.timeZoneProxySCountry'), tr('sapp.zoneSpoofedRealEngine'), 'syncZone'),
-        switchIt(tr('pwd.lang'), tr('sapp.navigatorLanguagesAcceptLanguageCome'), 'syncLanguage'),
-          switchIt(tr('sapp.geolocationProxySCountry'), tr('sapp.pointNearIpDifferentEach'), 'geoByCountry'),
-          switchIt(tr('sapp.hideLocalWebrtcAddresses'), tr('sapp.callsWorkNetworkAddressesStay'), 'hideWebrtc'),
-          switchIt(tr('sapp.rewriteClientHints'), tr('sapp.secChUaHeadersMatch'), 'clientHints', true),
-          nn.clientHints ? null : warn),
-        block(tr('sapp.bulkActions'), '', toAll),
+        block(tr("privacy.nativeTitle"), tr("privacy.nativeBody")),
+        block("WebRTC", tr("sapp.callsWorkNetworkAddressesStay"),
+          line(tr("sapp.hideLocalWebrtcAddresses"), "", switchEl(nn.hideWebrtc, vv=>{nn.hideWebrtc=vv; bridge.setSettings({newProfile:{hideWebrtc:vv}})}))),
+        block(tr("sapp.bulkActions"), "", S.faces?.status==="pro" ? button(tr("sapp.openAllProfiles"), ()=>bridge.openManager()) : makeEl("div","value","Pro")),
       ]
     },
   },
@@ -375,27 +360,29 @@ const APP_SECTIONS = {
     header2: tr('sapp.about'), under: () => 'Silas',
     async prepare() { S.port = await bridge.portable(); S.upd = await bridge.update() },
     bodyData() {
-      const pp = S.port || { enabled: false, label: '', refusal: '' }
+      const pp = S.port || { enabled: false, label: '', refusal: '', windowsBuild: false }
       const oo = S.upd || { isEnabled: false, version: '', has: null }
       // Updates: only a check. There is deliberately no auto-update: without code signing it would mean "download and
       // run our exe without looking" (main/updater.ts).
+      const checkNow = button(tr('upd.checkGo'), async (e) => {
+        e.currentTarget.disabled = true
+        S.upd = await bridge.update(true)
+        S.updateStatus = S.upd?.has ? tr('upd.found', { vv: S.upd.has.version }) : tr('upd.none')
+        await refresh()
+      }, 'choice')
+      checkNow.disabled = S.settings.updates === false || !oo.isEnabled
       const updateBlock = block(tr('upd.title'), tr('upd.body'),
-        line(tr('upd.check'), oo.isEnabled ? tr('upd.now', { vv: oo.version }) : tr('upd.noUrl'),
-          switchEl(S.settings.updates !== false, (vv) => { S.settings.updates = vv; bridge.setSettings({ updates: vv }) }),
-          button(tr('upd.checkGo'), async (e) => {
-            e.currentTarget.disabled = true
-            S.upd = await bridge.update(true)
-            S.updateStatus = S.upd?.has ? tr('upd.found', { vv: S.upd.has.version }) : tr('upd.none')
-            await refresh()
-          }, 'choice')),
+        line(tr('upd.check'), S.settings.updates === false ? tr('upd.disabled') : oo.isEnabled ? tr('upd.now', { vv: oo.version }) : tr('upd.noUrl'),
+          switchEl(S.settings.updates !== false, (vv) => { S.settings.updates = vv; S.updateStatus = ''; bridge.setSettings({ updates: vv }); void refresh() }),
+          checkNow),
         ...(oo.has ? [line(tr('upd.newVer', { vv: oo.has.version }), oo.has.notes || '', makeEl('div', 'value', oo.has.address))] : []),
         ...(S.updateStatus ? [line('', '', makeEl('span', 'value', S.updateStatus))] : []))
       return [block('Silas ' + (oo.version || ''), tr('sapp.privateBrowserProfilesOpenSource')),
         updateBlock,
         // Portable mode is turned on by a marker file next to the program, so here is not a toggle but the state and the path
-        block(tr('port.title'), tr('port.body'),
+        block(tr('port.title'), tr(pp.windowsBuild ? 'port.body' : 'port.bodyOther'),
           line(tr('port.state'), pp.enabled ? tr('port.on') : tr('port.off'), makeEl('div', 'value ' + (pp.enabled ? 'ok' : ''), pp.enabled ? tr('port.onShort') : tr('port.offShort'))),
-          line(tr('port.mark'), tr('port.markHint'), makeEl('div', 'value', pp.label || '—')),
+          ...(pp.windowsBuild ? [line(tr('port.mark'), tr('port.markHint'), makeEl('div', 'value', pp.label || '—'))] : []),
           ...(pp.refusal ? [line('', '', makeEl('span', 'value trouble', tr('port.fail', { err: pp.refusal })))] : []),
           line(tr('port.limit'), tr('port.limitHint'), makeEl('div', 'value', '')))]
     },
@@ -480,7 +467,7 @@ const APP_SECTIONS = {
         const bottom = makeEl('div', 'theme-bottom'), ll = makeEl('div')
         const ownOne2 = !(S.themes.builtIn || [tr('sapp.steel'), tr('sapp.galaxy'), tr('sapp.terminal')]).includes(tt.name)
         // The caption must say what the user sees in the preview: with their own background it is a picture or video, not a motif
-        const ownBackground = tt.backgroundPage ? (/\.(mp4|webm)$/i.test(tt.backgroundPage.file) ? tr('sapp.kindVideo') : tr('sapp.image2')) : ''
+        const ownBackground = tt.backgroundPage ? (/\.(mp4|webm)$/i.test(tt.backgroundPage.file) ? tr('sapp.vidVideo') : tr('sapp.image2')) : ''
         ll.append(makeEl('div', 'nm', tt.name), makeEl('div', 'pod', [ownOne2 ? tr('sapp.mine') : tr('sapp.built'), ownBackground || MOTIF_LABELS[tt.motif]].join(' · ')))
         const bb = button(tt.name === current ? tr('sapp.selected') : tr('bk.pickFolder'), async () => { await bridge.themePickCall(tt.name); await refresh() }, tt.name === current ? '' : 'main')
         bb.disabled = tt.name === current
@@ -623,7 +610,7 @@ const APP_SECTIONS = {
       const removeBackground = button(tr('sapp.removeBackground'), () => edit({ backgroundPage: null }, true))
       removeBackground.hidden = !ff
       const actions = makeEl('div', 'password'); actions.append(select, removeBackground)
-      backgroundBlock.push(line(tr('sapp.imageVideo'), ff ? tr('sapp.fileCopiedIntoThemesFolder', { kind: videoBackground ? tr('sapp.kindVideo') : tr('sapp.image2') }) : tr('sapp.jpgPngWebpGif'), actions))
+      backgroundBlock.push(line(tr('sapp.imageVideo'), ff ? tr('sapp.fileCopiedIntoThemesFolder', { kind: videoBackground ? tr('sapp.vidVideo') : tr('sapp.image2') }) : tr('sapp.jpgPngWebpGif'), actions))
       if (ff) {
         const modes = videoBackground ? [['cover', tr('sapp.fill')], ['contain', tr('sapp.fit')]] : [['cover', tr('sapp.fill')], ['contain', tr('sapp.fit')], ['tile', tr('sapp.tile')]]
         // We edit the local copy of the background too: then the current theme's preview is redrawn at once, without a full screen rebuild
@@ -727,7 +714,7 @@ const APP_SECTIONS = {
       // --- the header and start page layout (stored separately from the theme, in settings.json)
       const header = makeEl('div'); header.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap'
       header.append(
-        button(tr('sapp.customizeHeader'), () => bridge.headerConfigure(), 'main'),
+        ...(/Mac/i.test(navigator.platform) ? [] : [button(tr('sapp.customizeHeader'), () => bridge.headerConfigure(), 'main')]),
         button(tr('sapp.resetLayout'), async () => { const rr = JSON.parse(JSON.stringify(S.kind)); Object.assign(rr, START_LOOK_FACTORY()); S.kind = rr; await bridge.setLook(rr); await refresh() }),
       )
       const markStyle = S.kind.start
@@ -796,7 +783,7 @@ const APP_SECTIONS = {
         block(tr('sapp.header'), tr('sapp.headerBlocksLogoNavigationAddress'), header),
         block(tr('sapp.startPage'), tr('sapp.whatShowWhatOrderCustom'), ...startRows, addRow, lookWarning, line(tr('sapp.cardSize'), '', size.el)),
         block(tr('sapp.pageTheme'), tr('sapp.pageThemeHint'),
-          line(tr('sapp.pageThemeLine'), '', dropdown([['light', tr('sapp.pageThemeLight')], ['dark', tr('sapp.pageThemeDark')], ['system', tr('sapp.pageThemeSystem')]], S.settings.pageTheme || 'light', (v) => { S.settings.pageTheme = v; bridge.setSettings({ pageTheme: v }) }))),
+          line(tr('sapp.pageThemeLine'), '', dropdown([['light', tr('sapp.pageThemeLight')], ['dark', tr('sapp.pageThemeDark')], ['system', tr('sapp.pageThemeSystem')]], S.settings.pageTheme || 'light', (v) => { S.settings.pageTheme = v; bridge.setSettings({ pageTheme: v }) }).el)),
         block(tr('sapp.backgroundAnimation'), '',
           line(tr('sapp.slowBackground'), tr('sapp.backgroundMovesSlowerUpdatesLess'),
             switchEl(S.settings.slowDownBackground, (vv) => { S.settings.slowDownBackground = vv; bridge.setSettings({ slowDownBackground: vv }) }))),

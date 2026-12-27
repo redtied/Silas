@@ -1,3 +1,4 @@
+import { INTERNAL_PAGE_ARG, isTrustedStartURL } from './internal-page'
 ﻿// Side panel to the right of the page: the "Chat" tab (Pro) and the "Extensions" tab.
 //
 // WHY ONE PANEL FOR TWO JOBS. There is one strip on the right: two panels, each with its own width and its own cross, would fight
@@ -18,13 +19,15 @@
 // Layout: two neighboring views, our header (startpage/ext.html) and the content. The content for chat is our own
 // page (startpage/chat.html, an ordinary partition: the correspondence belongs to the account, not to a profile), for an extension it is
 // chrome-extension://... in the profile partition.
-import { WebContentsView, ipcMain, session, type BaseWindow, type IpcMainEvent } from 'electron'
+import { WebContentsView, session, type BaseWindow, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CH, type PanelTab, type ExtensionPanelState } from '../shared/ipc'
 import { barrierWord } from './extension-trouble'
 import type { Tabs } from './tabs'
 import type { Settings } from './settings'
 import type { Extensions, ExtensionPage } from './extensions'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const WIDTHS = [360, 460, 580] as const
 const HEADER_PANEL_HEIGHT = 38
@@ -35,6 +38,9 @@ export class SidePanel {
   private chatView: WebContentsView | null = null // content of the "Chat" tab: our page
   private walletView: WebContentsView | null = null // content of the "Wallet" tab: our page
   private pageProfile = -1
+  private panelProfile=-1
+  private generation=0
+  private preparingProfile=-1
   private uid = '' // which extension is shown
   private bookmark: PanelTab = 'ext'
   private opened = false
@@ -55,13 +61,14 @@ export class SidePanel {
     const pp = settings.get().extensionsPanel
     this.widthPx = WIDTHS.includes((pp?.widthPx ?? 0) as (typeof WIDTHS)[number]) ? (pp!.widthPx as number) : WIDTHS[0]
 
-    const ownOne = (e: IpcMainEvent) => !!this.header && e.sender === this.header.webContents
-    ipcMain.on(CH.extPanelClose, (e) => { if (ownOne(e)) this.close() })
-    ipcMain.on(CH.extPanelSelect, (e, uid: unknown) => { if (ownOne(e) && typeof uid === 'string') void this.open(uid) })
-    ipcMain.on(CH.extPanelRefresh, (e) => { if (ownOne(e)) this.content()?.webContents.reload() })
-    ipcMain.on(CH.extPanelWider, (e) => { if (ownOne(e)) this.nextWidth() })
-    ipcMain.on(CH.extPanelTab, (e, zz: unknown) => { if (ownOne(e) && (zz === 'chat' || zz === 'ext')) void this.openBookmark(zz) })
+    const ownOne = (e: IpcMainEvent) => this.opened&&this.panelProfile===this.tabList.profileForPanel()&&!!this.header&&e.sender===this.header.webContents
+    onWindowIpc(win, CH.extPanelClose, (e) => { if (ownOne(e)) this.close() })
+    onWindowIpc(win, CH.extPanelSelect, (e, uid: unknown) => { if (ownOne(e) && typeof uid === 'string') void this.open(uid) })
+    onWindowIpc(win, CH.extPanelRefresh, (e) => { if (ownOne(e)) this.content()?.webContents.reload() })
+    onWindowIpc(win, CH.extPanelWider, (e) => { if (ownOne(e)) this.nextWidth() })
+    onWindowIpc(win, CH.extPanelTab, (e, zz: unknown) => { if (ownOne(e) && (zz === 'chat' || zz === 'ext')) void this.openBookmark(zz) })
     tabList.toTop.push(() => { if (this.opened) this.toTop() })
+    onWindowDispose(win, () => { this.destroy() })
   }
 
   isThere(): boolean { return this.opened }
@@ -69,7 +76,7 @@ export class SidePanel {
 
   /** The chat button in the header: open the panel right on chat, and if chat is already shown, close it (one button for both gestures). */
   async toggleChat2(): Promise<void> {
-    if (!this.hasPro()) return
+    if (!this.hasPro() || !this.settings.enabled('chat')) return
     if (this.opened && this.bookmark === 'chat') { this.close(); return }
     await this.openBookmark('chat')
   }
@@ -96,7 +103,7 @@ export class SidePanel {
   }
 
   async openBookmark(zz: PanelTab): Promise<void> {
-    if (zz === 'chat' && !this.hasPro()) return
+    if (zz === 'chat' && (!this.hasPro() || !this.settings.enabled('chat'))) return
     if (zz === 'wallet' && !this.walletPresent()) return
     if (zz !== this.bookmark) {
       // The content of the previous tab is removed from the window but not unloaded: the user may come back to it in a second,
@@ -110,9 +117,12 @@ export class SidePanel {
 
   async open(uid?: string): Promise<void> {
     if (this.preparing) return
+    const profile=this.tabList.profileForPanel(),generation=this.generation
+    if(profile<=0)return
+    this.preparingProfile=profile
     this.cancelUnload() // the panel is needed again: reset the unload timer
     if (uid !== undefined) this.bookmark = 'ext' // they came for a specific extension, so for the extensions tab
-    if (this.bookmark === 'chat' && !this.hasPro()) this.bookmark = 'ext'
+    if (this.bookmark === 'chat' && (!this.hasPro() || !this.settings.enabled('chat'))) this.bookmark = 'ext'
     if (this.bookmark === 'wallet' && !this.walletPresent()) this.bookmark = 'ext'
     this.preparing = true
     try {
@@ -121,18 +131,20 @@ export class SidePanel {
         this.chatView ??= this.createChat()
       } else if (this.bookmark === 'wallet') {
         this.walletView ??= this.ourPage('wallet.html')
-      } else if (!(await this.raiseExtension(uid))) return
+      } else if (!(await this.raiseExtension(uid,profile,generation))) return
+      if(generation!==this.generation||profile!==this.tabList.profileForPanel())return
+      this.panelProfile=profile
       this.opened = true
       this.toTop()
       this.layout()
       this.tabList.setRightInset(this.widthPx)
       this.sendState()
       this.content()?.webContents.focus()
-    } finally { this.preparing = false }
+    } finally { this.preparing = false;this.preparingProfile=-1 }
   }
 
   /** Bring up the page of the chosen extension. false means nothing to bring up and no reason to open the panel. */
-  private async raiseExtension(uid?: string): Promise<boolean> {
+  private async raiseExtension(uid: string|undefined,profile:number,generation:number): Promise<boolean> {
     const list = this.availableOnes()
     if (!list.length) return false // there are no extensions in the profile: nothing to show
     const want = list.find((rr) => rr.uid === uid) ?? list.find((rr) => rr.uid === this.uid) ?? list[0]
@@ -146,11 +158,20 @@ export class SidePanel {
     if (!want.address) return true // the extension has no page of its own: the header will say it in words, we open the panel anyway
     const v = await this.tabList.viewForPanel(want.address)
     if (!v) return false
+    if(generation!==this.generation||profile!==this.tabList.profileForPanel()){v.webContents.close();return false}
     this.page = v
-    this.pageProfile = this.tabList.profileForPanel()
+    this.pageProfile = profile
     return true
   }
 
+  invalidateProfile(id?:number):void {
+    if(id!==undefined&&this.pageProfile!==id&&this.panelProfile!==id&&this.preparingProfile!==id)return
+    this.generation++
+    this.close();this.cancelUnload();this.detachPage()
+    if(this.walletView){try{this.win.contentView.removeChildView(this.walletView);this.walletView.webContents.close()}catch{};this.walletView=null}
+    if(this.header){try{this.win.contentView.removeChildView(this.header);this.header.webContents.close()}catch{};this.header=null}
+    this.panelProfile=-1
+  }
   close(): void {
     if (!this.opened) return
     this.opened = false
@@ -204,12 +225,12 @@ export class SidePanel {
   }
 
   private createHeader(): WebContentsView {
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
-    v.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault() })
+    v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('did-finish-load', () => this.sendState())
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.loadFile(join(__dirname, '../startpage/ext.html')).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/ext.html')).href).catch(() => {})
     return v
   }
 
@@ -222,12 +243,12 @@ export class SidePanel {
 
   /** Our page as the panel content (chat, wallet): an ordinary partition, it does not go out, links open as a profile tab. */
   private ourPage(file: string): WebContentsView {
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
-    v.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault() })
+    v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//i.test(url)) this.tabList.create(url); return { action: 'deny' } })
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.loadFile(join(__dirname, '../startpage/' + file)).catch(() => {})
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../startpage/' + file)).href).catch(() => {})
     return v
   }
 
@@ -249,12 +270,20 @@ export class SidePanel {
   /** A new message: the dot on the tab must appear even when the panel is open on extensions. */
   refreshChat(): void { if (this.opened) this.sendState() }
 
+  featuresChanged(): void {
+    if (!this.settings.enabled('chat')) {
+      if (this.bookmark === 'chat') { this.close(); this.bookmark = 'ext' }
+      this.detachChat()
+    }
+    this.refreshChat()
+  }
+
   private sendState(): void {
     const ss: ExtensionPanelState = {
       uid: this.uid,
       widthPx: this.widthPx,
       bookmark: this.bookmark,
-      chat: this.hasPro(),
+      chat: this.hasPro() && this.settings.enabled('chat'),
       wallet: this.walletPresent(),
       unread: this.unread(),
       extensions: this.availableOnes().map((rr) => ({ uid: rr.uid, nameText: rr.nameText, hasPage: !!rr.address, pinned: this.pinned2().includes(rr.uid) })),

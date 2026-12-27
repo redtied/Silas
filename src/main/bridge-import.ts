@@ -7,8 +7,7 @@
 // THE FILE TEXT STAYS IN MAIN. We give the page only the parse without passwords: a proxy password from a foreign file is a secret,
 // and it goes straight into secrets.bin (DPAPI), bypassing the page, the log and IPC replies.
 import { ipcMain, dialog, session, type IpcMainInvokeEvent } from 'electron'
-import { readFile } from 'node:fs/promises'
-import { statSync } from 'node:fs'
+import { readBounded, FileSizeError } from './read-bounded'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH } from '../shared/ipc'
@@ -42,13 +41,13 @@ export function attachImport(d: { profiles: Profiles; secrets: Secrets; settings
     if (rr.canceled || !rr.filePaths[0]) return { error: 'cancel' }
     const pathName = rr.filePaths[0]
     try {
-      if (statSync(pathName).size > MAX_FILE) return { error: tr('m.bridge-import.fileOver40MbDoesn') }
-      const text = await readFile(pathName, 'utf8')
+      const text = (await readBounded(pathName, MAX_FILE)).toString('utf8')
       buffer = { text, pathName }
       const once = parseImport(text)
       return { source: once.source, pathName, errors: once.errors, profiles: once.profiles.map(withoutPasswords) }
     } catch (errVal) {
       buffer = null
+      if (errVal instanceof FileSizeError) return { error: tr('m.bridge-import.fileOver40MbDoesn') }
       return { error: errVal instanceof Error ? errVal.message.slice(0, 160) : tr('m.bridge-import.fileCouldNotRead') }
     }
   })
@@ -83,20 +82,29 @@ export function attachImport(d: { profiles: Profiles; secrets: Secrets; settings
       const pp = once.profiles[i]
       try {
         // The mode and other defaults are ours (from the "new profile" settings): a foreign file provides data, not our rules
-        const profile = profiles.create(pp.name, {
+        const prepared = profiles.prepareCreate(pp.name, {
           mode: nn.mode, syncZone: nn.syncZone !== false, syncLanguage: nn.syncLanguage !== false,
           hideWebrtc: nn.hideWebrtc !== false, geoByCountry: nn.geoByCountry !== false, clientHints: nn.clientHints !== false, fp: nn.fp,
         }, pp.proxy ? { proxy: pp.proxy } : undefined)
-        // The proxy password goes straight to secrets, it never gets into profiles.json
-        if (pp.proxy && pp.proxyPassword) { try { secrets.set(profile.id, 'proxyPassword', pp.proxyPassword) } catch { errors.push(tr('m.bridge-import.proxyPasswordNotSaved', { name: String(pp.name) })) } }
-        // Fingerprint: we carry over only what is configurable with us and does not break consistency
-        const fp = { ...(profile.fp ?? {}) }
-        if (pp.languages?.length) fp.languages = pp.languages
-        if (pp.timezone) fp.timezone = pp.timezone
-        if (pp.screen) fp.screen = pp.screen
-        if (pp.cores) fp.cores = pp.cores
-        if (pp.memory) fp.memory = pp.memory
-        profiles.setFingerprint(profile.id, fp)
+        // The fresh profile is not published until its endpoint-bound credential
+        // is durably encrypted. An encryption failure cannot create a partially
+        // configured profile that begins browsing without its saved password.
+        const id = prepared.draft.id
+        if (!profiles.beginEdit(id)) throw new Error(tr('m.profiles.saveBusy'))
+        let profile: ReturnType<Profiles['commitForm']>
+        const before = secrets.captureProxyCredential(id)
+        let changed = false
+        try {
+          if (prepared.draft.proxy && pp.proxyPassword) {
+            await secrets.commitChanges(id, { proxyPassword: pp.proxyPassword }, prepared.draft.proxy)
+            changed = true
+          }
+          profile = profiles.commitForm(prepared)
+        } catch (error) {
+          if (changed) try { await secrets.restoreProxyCredential(id, before, secrets.captureProxyCredential(id)) } catch { /* reserved ID is never reused */ }
+          throw error
+        } finally { profiles.endEdit(id) }
+        // Legacy identity fields are ignored in this build.
         if (pp.group) profiles.setGroup(profile.id, pp.group)
         if (pp.notes) profiles.setNotes(profile.id, pp.notes)
         // Cookies, if they were inside the export: put into THIS profile's partition

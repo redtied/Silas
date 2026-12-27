@@ -1,10 +1,10 @@
-﻿// The profile panel: a compact overlay with three tabs (Account / Fingerprint / Network and proxy), a draft and saving.
+// The profile panel: a compact overlay with three tabs (Account / Fingerprint / Network and proxy), a draft and saving.
 // The tab content is in sections-profile.js. App settings do not get here: that is a separate window (settings.html).
 // All fields work with a DRAFT: you change something and "Cancel" and "Save" appear at the bottom, nothing is fixed before them.
 // This is important for the fingerprint: "Generate new" shows the values at once, and saving only fixes them.
 const S = {
   profileNumber: null, fresh: false, section: 'account', data: null, draft: null, source2: '', options: null, values: null,
-  lib: [], error: '', checkRow: '', startUp: 0, failure: null, // failure: {kind:'no-profile'|'source', id}: why the profile did not open
+  lib: [], error: '', checkRow: '', startUp: 0, render: 0, failure: null, // failure: {kind:'no-profile'|'source', id}: why the profile did not open
 }
 const snapshot = (dd) => JSON.stringify({ ...dd, png: dd.png ? dd.png.length : 0 })
 const dirtyOne = () => !!S.draft && snapshot(S.draft) !== S.source2
@@ -39,7 +39,7 @@ function header() {
 }
 function signature() {
   const dd = S.draft
-  $('p-caption').textContent = S.fresh ? tr('menu.newProfile') : (MODES[dd.mode] ?? '')
+  $('p-caption').textContent = S.fresh ? tr('menu.newProfile') : (dd.mode==='privacy'&&dd.strictIsolation===true ? tr('hdr.mode.strict') : (MODES[dd.mode] ?? ''))
 }
 function bottom() {
   const pp = $('right'); pp.replaceChildren()
@@ -49,6 +49,7 @@ function bottom() {
 }
 
 async function open(key) {
+  const render = ++S.render
   S.section = key
   for (const b of document.querySelectorAll('.p-tabs button')) b.setAttribute('aria-selected', String(b.dataset.r === key))
   const ss = $('scroll')
@@ -57,16 +58,20 @@ async function open(key) {
   const bodyData = makeEl('div', 'section-body')
   ss.replaceChildren(bodyData); ss.scrollTop = 0
   bottom()
-  if (rr.prepare) await rr.prepare()
+  try { if (rr.prepare) await rr.prepare() } catch (error) { if (render !== S.render) return; throw error }
+  if (render !== S.render || ss.firstElementChild !== bodyData) return
   bodyData.replaceChildren(...rr.bodyData().flat().filter(Boolean))
 }
 // Redraw the current tab in place (after "Generate", a mode change, a proxy check)
 async function refresh() {
   if (S.failure) return
+  const render = ++S.render
   const ss = $('scroll'), pos = ss.scrollTop
   const rr = SECTIONS()[S.section]
   const bodyData = ss.firstElementChild
-  if (rr.prepare) await rr.prepare()
+  if (!bodyData) return
+  try { if (rr.prepare) await rr.prepare() } catch (error) { if (render !== S.render) return; throw error }
+  if (render !== S.render || ss.firstElementChild !== bodyData) return
   bodyData.replaceChildren(...rr.bodyData().flat().filter(Boolean))
   ss.scrollTop = pos
   signature(); bottom()
@@ -86,33 +91,40 @@ function newDraft(p) {
     // pressed "Save", and the switch turned itself off (complaint 2026-12-03); the same silently happened with "language by
     // proxy country", "keep no history" and "change proxy on sign-in". Any new profile flag must be put
     // HERE and in save() below, otherwise it does not live.
-    wallet: p.wallet === true, syncLanguage: p.syncLanguage !== false, withoutHistory: p.withoutHistory === true, proxyRotation: p.proxyRotation === true,
+    strictIsolation: p.mode==='privacy' && p.strictIsolation===true, blockSharedWorker: p.mode==='privacy'&&p.blockSharedWorker===true, wallet: p.wallet === true, syncLanguage: p.syncLanguage !== false, withoutHistory: p.withoutHistory === true, proxyRotation: p.proxyRotation === true,
     password: undefined, totp: undefined, proxyPassword: undefined, png: null, remove: false,
   }
 }
 async function loadProfile() {
-  const dd = await bridge.profile(S.profileNumber)
+  const my = S.startUp, id = S.profileNumber
+  const dd = await bridge.profile(id)
+  if (my !== S.startUp || id !== S.profileNumber) return false
   if (!dd || dd.error) {
     S.failure = { kind: dd?.error === 'source' ? 'source' : 'net-profile', id: S.profileNumber }
     console.warn(tr('prof.profileNotLoaded'), S.failure)
-    return
+    return true
   }
   S.data = dd
   S.draft = newDraft(dd.profile)
   S.source2 = snapshot(S.draft)
+  return true
 }
 // true means saved. The panel does NOT close: we re-read the profile and stay on the same tab.
 async function save() {
-  const dd = S.draft
+  const dd = S.draft, my = S.startUp, id = S.profileNumber
+  if (!dd) return false
   S.error = ''
   const error = await bridge.save({
     id: dd.id, name: dd.name, mode: dd.mode, seed: dd.seed, mark: dd.mark, notes: dd.notes, group: dd.group, downloadFolder: dd.downloadFolder, downloadAsk: dd.downloadAsk, own: dd.own, geoByCountry: dd.geoByCountry, clientHints: dd.clientHints, proxy: dd.proxy, proxyGeo: dd.proxyGeo,
     syncZone: dd.syncZone, hideWebrtc: dd.hideWebrtc, fp: dd.fp, proxyPassword: dd.proxyPassword, avatarPng: dd.png || undefined, removeAvatar: dd.remove || undefined,
-    wallet: dd.wallet, syncLanguage: dd.syncLanguage, withoutHistory: dd.withoutHistory, proxyRotation: dd.proxyRotation,
+    strictIsolation: dd.mode==='privacy' && dd.strictIsolation===true, blockSharedWorker: dd.mode==='privacy'&&dd.blockSharedWorker===true, wallet: dd.wallet, syncLanguage: dd.syncLanguage, withoutHistory: dd.withoutHistory, proxyRotation: dd.proxyRotation,
   })
+  if (my !== S.startUp || id !== S.profileNumber || dd !== S.draft) return false
   if (error) { S.error = error; bottom(); return false }
   S.fresh = false
-  await loadProfile(); header(); await refresh()
+  if (!(await loadProfile())) return false
+  header(); await refresh()
+  if (my !== S.startUp || id !== S.profileNumber) return false
   return true
 }
 async function undoIt() { S.error = ''; S.draft = newDraft(S.data.profile); S.source2 = snapshot(S.draft); header(); await refresh() }
@@ -133,12 +145,14 @@ $('ud-da').onclick = () => {
 const O = overlay({
   // Every showing: the state {profileId, new} from main. The profile is re-read anew, the draft is reset.
   async startUp(ss) {
-    const my = ++S.startUp
+    const my = ++S.startUp; ++S.render
     Object.assign(S, { profileNumber: Number.isInteger(ss.profileNumber) ? ss.profileNumber : null, fresh: !!ss.fresh, section: TABS_CONST.includes(ss.section) ? ss.section : 'account', data: null, draft: null, source2: '', error: '', checkRow: '', failure: null })
     $('deleted').hidden = true; $('mveil').classList.remove('open')
     await document.fonts.load('700 100px Unbounded', 'S')
-    S.options = await bridge.options()
-    S.settings = await bridge.settings()
+    const options = await bridge.options()
+    const settings = await bridge.settings()
+    if (my !== S.startUp) return
+    S.options = options; S.settings = settings
     if (S.profileNumber === null) S.failure = { kind: 'net-profile', id: '?' }
     else await loadProfile()
     if (my !== S.startUp) return // a new state arrived during loading

@@ -51,7 +51,10 @@ const sameAddress = (a: string, b: string): boolean => {
 }
 
 export function btcWatcher(assets: readonly DepositAsset[], address: string, env: Env, log: Log): ChainWatcher {
-  const BASE = env.ESPLORA_API_BASE?.trim().replace(/\/+$/, '') || 'https://blockstream.info/api'
+  const configuredBase = env.ESPLORA_API_BASE?.trim() ?? ''
+  let end = configuredBase.length
+  while (end > 0 && configuredBase[end - 1] === '/') end--
+  const BASE = configuredBase.slice(0, end) || 'https://blockstream.info/api'
   const asset = assets.find((a) => a.contract === null)
   // Bitcoin has no tokens: any "coin with a contract" here is a config error, and quietly returning zero transfers for it is not allowed.
   if (!asset || assets.length !== 1) throw new Error(`The BTC network accepts only the native coin, in the config: ${assets.map((a) => a.label).join(', ')}`)

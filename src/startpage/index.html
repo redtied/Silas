@@ -69,7 +69,9 @@
     color: var(--text); font: inherit; font-size: var(--fs-16); outline: none; user-select: text;
     transition: border-color var(--t) var(--ease), background var(--t) var(--ease), box-shadow var(--t) var(--ease); }
   input::placeholder { color: var(--dim-2); }
-  input:focus { border-color: var(--ring); background: var(--glass-hi); box-shadow: 0 0 0 4px var(--ring-soft), 0 0 40px color-mix(in srgb, var(--text) 8%, transparent); }
+  input:hover { border-color: var(--line-hi); }
+  input:focus { border-color: var(--ring); background: var(--glass-hi); box-shadow: 0 0 0 2px var(--ring-soft); }
+  button:focus-visible, .card:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
   /* Lens (lens.js): a real refraction at the edge. No support or "slow" mode on: the ordinary glass above. */
   /* The surface's own blur (--pv-blur from the theme) is stronger than the lens: the user explicitly chose what to blur the backdrop with */
   .card { --pv-blur: var(--pv-card-blur); } input { --pv-blur: var(--pv-search-blur); }
@@ -96,9 +98,8 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
     /* We clip AFTER the filter (clip-path is applied after filter): otherwise the warping spills past the rounded edge
        of the card and looks like dirt, not glass. Checked by screenshot. */
-    /* 0.9 was too much: on profile cards the glass drowned the content and the row looked soapy (complaint 2026-11-26).
-       0.5 leaves the glint and edge, but the card reads as a card again, not as a blob. */
-    filter: url(#glass); clip-path: inset(0 round var(--r-lg)); opacity: .5; mix-blend-mode: screen; }
+    /* A faint static glint keeps the glass finish without competing with profile names. */
+    filter: url(#glass); clip-path: inset(0 round var(--r-lg)); opacity: .25; mix-blend-mode: screen; }
   .card > :not(.glass) { position: relative; z-index: 1; }
   /* The gear must be in the corner, not in the flow: the rule above (more specific than .gear) made it relative, and it stood
      as a row above the avatar, pushing down all the content of the active card: in the 2026-12-04 screenshot the cards stood "in a staircase". */
@@ -112,8 +113,8 @@
   .card > .gear { position: absolute; z-index: 2; }
   .card { justify-content: center; }
   @media (prefers-reduced-transparency: reduce) { .card > .glass { display: none; } }
-  .card:hover { transform: translateY(-4px); background: var(--pv-card-bg, var(--glass-hi)); box-shadow: 0 10px 36px color-mix(in srgb, var(--text) 7%, transparent); }
-  .card:hover::before { opacity: .8; }
+  .card:hover { transform: translateY(-2px); background: var(--pv-card-bg, var(--glass-hi)); border-color: var(--line-hi); box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 4%, transparent); }
+  .card:hover::before { opacity: .4; }
   .card:active { transform: scale(.97); transition-duration: var(--t-tap); }
   /* The active card gets an edge and glow in THE PROFILE'S OWN COLOR (--mark is set by app.js). The shared theme accent made
      all cards the same, and "where am I now" had to be read by eye from the caption. */

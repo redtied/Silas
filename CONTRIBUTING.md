@@ -20,7 +20,7 @@ npm test
 npm start
 ```
 
-`npm start` builds and launches the app. Use a separate OS account or a VM for work that could affect saved profiles. For VPN testing, run `npm run vendor` to fetch the helper for your platform. A basic development build works without a private key or a payment service.
+`npm start` builds and launches the app. Use a separate OS account or a VM for work that could affect saved profiles. For VPN testing, run `npm run vendor` to verify or build the pinned dependency-patched helper with Go 1.27.5. `npm run vendor -- --verify-only` checks binaries without rebuilding. The Linux release job cross-builds all four targets, verifies their SHA-256 digests and keeps the original upstream license. If a local build differs, use the verified Linux build rather than changing the digest. A basic development build works without a private key or a payment service.
 
 ## Where to start
 
@@ -65,7 +65,7 @@ npm test
 npm start
 ```
 
-Команда `npm start` собирает и запускает браузер. Если изменения могут затронуть сохранённые профили, используйте отдельную учётную запись операционной системы или виртуальную машину. Для проверки VPN выполните `npm run vendor`, чтобы скачать вспомогательную программу для вашей платформы. Для базовой сборки не нужны приватный ключ и сервис оплаты.
+Команда `npm start` собирает и запускает браузер. Если изменения могут затронуть сохранённые профили, используйте отдельную учётную запись операционной системы или виртуальную машину. Для проверки VPN выполните `npm run vendor`: скрипт проверит или соберёт вспомогательную программу с зафиксированными исходниками и исправленными зависимостями на Go 1.27.5. Команда `npm run vendor -- --verify-only` только сверяет контрольные суммы. Все четыре релизных варианта собираются на Linux; при несовпадении суммы используйте проверенный артефакт, не меняйте эталонную сумму. Исходная лицензия сохраняется. Для базовой сборки не нужны приватный ключ и сервис оплаты.
 
 ## Где искать нужный код
 

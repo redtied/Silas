@@ -3,6 +3,8 @@
   import { HEADER_HEIGHT, PLATE_HEIGHT, WINDOW_BUTTONS_WIDTH, TRAFFIC_LIGHTS_WIDTH, ON_MAC, MAC_TABS_HEIGHT } from '../shared/tokens'
   import { labelColor } from '../shared/color'
   import { tr } from '../shared/i18n'
+  import { featureEnabled } from '../shared/features'
+  import { navigationIndex, contextMenuKey } from '../shared/ui-navigation'
   import { flip } from 'svelte/animate'
   import { cubicOut } from 'svelte/easing'
   import Avatar from './Avatar.svelte'
@@ -31,31 +33,37 @@
   let suppressClick = false
   function tabPress(e: PointerEvent, id: number) {
     if (e.button !== 0 || (e.target as Element).closest('.x') || edit) return
-    const h0 = e.clientX, u0 = e.clientY; let started = false; let poll: ReturnType<typeof setInterval> | undefined
+    const h0 = e.clientX, u0 = e.clientY, pointerId = e.pointerId; let started = false, ended = false; let poll: ReturnType<typeof setInterval> | undefined
     // There is nowhere to move a profile's last tab: the window would stay empty and the new one the same. main checks this too.
     const canMoveOut = () => (localTabs ?? state.tabs).length > 1
     const motion = (mm: PointerEvent) => {
+      if (mm.pointerId !== pointerId || ended) return
       if (!started) { if (Math.abs(mm.clientX - h0) < DRAG_THRESHOLD && mm.clientY - u0 < DRAG_THRESHOLD) return; started = true; suppressClick = true; draggedTab = id; localTabs = [...state.tabs] }
       const wasMovedOut = movedOut
       movedOut = canMoveOut() && mm.clientY - u0 > MOVE_OUT_THRESHOLD
-      if (movedOut && !wasMovedOut) poll = setInterval(() => void silas.windowUnderCursor().then((ii) => { wrapIn = movedOut ? ii : null }), 200)
+      if (movedOut && !wasMovedOut) poll = setInterval(() => void silas.windowUnderCursor().then((ii) => { if (!ended) wrapIn = movedOut ? ii : null }).catch(() => {}), 200)
       if (!movedOut && wasMovedOut) { clearInterval(poll); wrapIn = null }
       if (movedOut) return // dragging down, out of the strip: we no longer change the order, otherwise the tab would jump under the cursor
       const nodes = [...document.querySelectorAll('.tab')] as HTMLElement[]
       const list = localTabs!, from = list.findIndex((vv) => vv.id === id)
       // index = how many OTHER tabs are entirely to the left of the cursor
+      if (from < 0) return
       let vv = 0; nodes.forEach((uu, i) => { if (i !== from) { const rr = uu.getBoundingClientRect(); if (mm.clientX > rr.left + rr.width / 2) vv++ } })
       if (vv !== from) { const nn = [...list]; const [tt] = nn.splice(from, 1); nn.splice(vv, 0, tt); localTabs = nn }
     }
-    const end = () => {
-      removeEventListener('pointermove', motion); removeEventListener('pointerup', end); removeEventListener('pointercancel', end)
-      if (started && movedOut) silas.moveTabOut(id)
-      else if (started && localTabs) { const index = localTabs.findIndex((vv) => vv.id === id); if (index !== state.tabs.findIndex((vv) => vv.id === id)) silas.reorderTab(id, index); setTimeout(() => { localTabs = null }, 500) }
-      if (movedOut) localTabs = null
+    const finish = (cancelled: boolean) => {
+      if (ended) return; ended = true
+      removeEventListener('pointermove', motion); removeEventListener('pointerup', end); removeEventListener('pointercancel', cancel); removeEventListener('blur', blur)
+      if (!cancelled && started && movedOut) silas.moveTabOut(id)
+      else if (!cancelled && started && localTabs) { const index = localTabs.findIndex((vv) => vv.id === id); if (index !== state.tabs.findIndex((vv) => vv.id === id)) silas.reorderTab(id, index); setTimeout(() => { localTabs = null }, 500) }
+      if (movedOut || cancelled) localTabs = null
       clearInterval(poll); wrapIn = null
       draggedTab = null; movedOut = false; setTimeout(() => { suppressClick = false }, 0)
     }
-    addEventListener('pointermove', motion); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+    const end = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(false) }
+    const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(true) }
+    const blur = () => finish(true)
+    addEventListener('pointermove', motion); addEventListener('pointerup', end); addEventListener('pointercancel', cancel); addEventListener('blur', blur)
   }
   const token = (nameText: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(nameText)) || 0
   const input = () => ({ duration: token('--t'), easing: cubicOut, css: (t: number) => `opacity:${t}` }) // opacity only: the former 4 px shift read as "the tab jumps" (2026-12-04)
@@ -67,6 +75,28 @@
   const MODE_UPPER = { privacy: tr('hdr.mode.privacy'), profiles: tr('hdr.mode.profiles') } as const
 
   let state = $state<TabsState>({ tabs: [], activeId: null, profiles: [], activeProfileId: 0, site: null, avatarsUrl: '' })
+  let focusedTab = $state<number | null>(null)
+  function tabKey(e: KeyboardEvent, id: number) {
+    if (edit || e.altKey || e.ctrlKey || e.metaKey) return
+    const target = e.currentTarget as HTMLButtonElement
+    if (contextMenuKey(e.key, e.shiftKey)) {
+      e.preventDefault(); e.stopPropagation()
+      const box = target.getBoundingClientRect()
+      silas.tabsMenu(id, Math.round(box.left), Math.round(box.bottom))
+      return
+    }
+    const list = localTabs ?? state.tabs
+    const at = navigationIndex(list.length, list.findIndex(t => t.id === id), e.key, 'horizontal')
+    if (at === null) return
+    e.preventDefault(); e.stopPropagation()
+    const next = list[at].id
+    focusedTab = next
+    ribbon?.querySelector<HTMLButtonElement>('[data-id="' + next + '"] .title')?.focus()
+  }
+  const tabStop = (id: number) => {
+    const list = localTabs ?? state.tabs
+    return (list.some(t => t.id === focusedTab) ? focusedTab : state.activeId ?? list[0]?.id) === id ? 0 : -1
+  }
   let address = $state('')
   let plate = $state(false)
   // The tab strip: the scrollable part of the bar. A reference is needed to scroll the active tab into the visible part:
@@ -111,9 +141,18 @@
 
   // We measure the "by content" blocks: their width is set by the content, not the layout, and it changes (profile name, the shield appeared/disappeared)
   function measurement(node: HTMLElement, id: HeaderItem) {
-    const oo = new ResizeObserver(() => { if (kind.header[id].width.mode === 'auto') natural[id] = node.offsetWidth })
+    // Applying layout inside ResizeObserver can suppress the next size notification.
+    // Defer it so hiding tools also returns the freed width to the address field.
+    let frame = 0
+    const oo = new ResizeObserver(() => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (kind.header[id].width.mode === 'auto' && natural[id] !== node.offsetWidth) natural[id] = node.offsetWidth
+      })
+    })
     oo.observe(node)
-    return { destroy: () => oo.disconnect() }
+    return { destroy: () => { oo.disconnect(); cancelAnimationFrame(frame) } }
   }
   const save = (nn: Look) => { kind = nn; silas.setLookValue(nn) }
   const change2 = (ff: (nn: Look) => void) => { const nn = lookCopy(kind); ff(nn); save(nn) }
@@ -287,7 +326,7 @@
     if (!pr || pr.type === 'net') return tr('hdr.chip.direct')
     const gg = pp.proxyGeo
     if (!gg?.ip) return tr('hdr.chip.unchecked')
-    return [gg.countryCode, gg.ip].filter(Boolean).join(' · ')
+    return [gg.countryCode, gg.ip, tr('diagnostic.previous')].filter(Boolean).join(' · ')
   }
 
   // Address bar suggestions: the list is drawn by main with its own layer (the header is narrow, the list goes past its edge). We type and ask
@@ -338,19 +377,20 @@
   <div class="tabs" style={ON_MAC ? undefined : `padding-right: ${WINDOW_BUTTONS_WIDTH}px; padding-left: 12px`}>
     <!-- The tab bar scrolls separately from the "+" button: the thirtieth tab used to go past the window edge
          and could not be reached with the mouse at all. The active tab scrolls into the visible part by itself. -->
-    <div class="strip" bind:this={ribbon}>
+    <div class="strip" bind:this={ribbon} role="tablist" aria-label={tr('hotkey.group.tabs')}>
     {#each (localTabs ?? state.tabs) as t (t.id)}
       <!-- The cross is a separate button beside: a button inside a button is invalid HTML -->
       <!-- A sleeping tab: dim and with a circle-dot instead of a filled one. It must not be hidden, the user must see it is in place -->
       <!-- data-id: our own test benches find the tab by it, and the code does not need it: it is read from each -->
-      <div class="tab" data-id={t.id} class:active={t.id === state.activeId} class:sleeping={t.sleeping} class:lifted={draggedTab === t.id} class:moveOut={movedOut && draggedTab === t.id} onpointerdown={(e) => tabPress(e, t.id)} onclick={(e) => { if (!suppressClick && !(e.target as HTMLElement).closest('.x')) silas.select(t.id) }} oncontextmenu={(e) => { e.preventDefault(); silas.tabsMenu(t.id, e.clientX, e.clientY) }} in:input out:outPath animate:flip={{ duration: token('--t'), easing: cubicOut }}>
+      <div class="tab" role="presentation" data-id={t.id} class:active={t.id === state.activeId} class:sleeping={t.sleeping} class:lifted={draggedTab === t.id} class:moveOut={movedOut && draggedTab === t.id} onpointerdown={(e) => tabPress(e, t.id)} onclick={(e) => { if (!suppressClick && !(e.target as Element).closest('button')) silas.select(t.id) }} oncontextmenu={(e) => { e.preventDefault(); const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); silas.tabsMenu(t.id, e.clientX || Math.round(box.left), e.clientY || Math.round(box.bottom)) }} in:input out:outPath animate:flip={{ duration: token('--t'), easing: cubicOut }}>
         <!-- A fixed-width slot for the icon: the loading circle, the site icon and "empty" take the same place, otherwise the tab
              title shifted on every state change (jumps on opening) -->
+        <button class="title" type="button" role="tab" aria-selected={t.id === state.activeId} tabindex={tabStop(t.id)} onfocus={() => { focusedTab = t.id }} onblur={(e) => { if (!(e.relatedTarget instanceof Node) || !ribbon?.contains(e.relatedTarget)) focusedTab = null }} onkeydown={(e) => tabKey(e, t.id)} title={t.sleeping ? tr('tab.sleepingHint') : t.title} onclick={(e) => { e.stopPropagation(); if (!suppressClick) silas.select(t.id) }}>
         <span class="slot">
         {#if t.loading}<span class="dot" aria-label={tr('tab.loading')}></span>{:else if t.sleeping}<span class="dot sleeping" aria-label={tr('tab.sleeping')}></span>{:else if t.icon}<img class="fav" src={t.icon} alt="" width="14" height="14" draggable="false" />{/if}
         </span>
         <!-- The site icon, as in Chrome. Only from a data URL that main already downloaded via the profile session: the header itself does not go to the network -->
-        <button class="title" title={t.sleeping ? tr('tab.sleepingHint') : t.title} onclick={() => { if (!suppressClick) silas.select(t.id) }}>{t.title}</button>
+        <span class="tabtext">{t.title}</span></button>
         <button class="x" aria-label={tr('tab.close')} onclick={() => silas.close(t.id)}>
           <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
@@ -395,6 +435,14 @@
       <label class="addr">
         <!-- The profile mark: the only color in the header next to the avatar and the active tab's edge -->
         <span class="mark" title={tr('hdr.mark', { name: profile?.name ?? '' })}></span>
+        {#if profile?.mode === 'privacy' && profile.strictIsolation}
+          <span class="strictTag" title={tr('sprof.strictIsolationWarning')}>{tr('hdr.mode.strict')}</span>
+        {:else if profile?.mode === 'privacy' && profile.blockSharedWorker && !state.workerRestartRequired}
+          <span class="strictTag" title={tr('sprof.sharedWorkerWarning')}>{tr('hdr.mode.sharedOff')}</span>
+        {/if}
+        {#if state.workerRestartRequired}
+          <span class="strictTag workerRestart" title={tr('sprof.sharedWorkerRestart')}>{tr('hdr.mode.workerRestart')}</span>
+        {/if}
         {#if https}
           <svg class="lock" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label={tr('hdr.secure')}><rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
         {/if}
@@ -426,13 +474,13 @@
         </button>
       {/if}
     {:else if id === 'chip'}
-      {@render chipBtn()}
       {#if profile}
         {@render tools()}
         {@render translateBtn()}
         {@render dlBtn()}
         {@render liveCounter()}
       {/if}
+      {@render chipBtn()}
     {/if}
   {/snippet}
 
@@ -482,25 +530,33 @@
       <!-- The AI panels and the wallet are pinned in the header with the same icons as extensions: these are the browser's "apps",
            and they must open with one press, not via a menu. Sign-in to them is on the sites themselves, in the profile
            partition; the wallet appears only if it is on for this profile. -->
+      {#if featureEnabled(state.features, 'claude')}
       <button type="button" class="extButton" title={tr('hdr.claude')} aria-label={tr('hdr.claude')} onclick={() => silas.openAi('claude')}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 2.2v11.6M3 4.5l10 7M13 4.5l-10 7" /></svg>
       </button>
+      {/if}
+      {#if featureEnabled(state.features, 'gpt')}
       <button type="button" class="extButton" title={tr('hdr.gpt')} aria-label={tr('hdr.gpt')} onclick={() => silas.openAi('gpt')}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 2.4 13 5.2v5.6L8 13.6 3 10.8V5.2z" /><path d="M8 5.6 10.6 7v2L8 10.4 5.4 9V7z" /></svg>
       </button>
+      {/if}
+      {#if featureEnabled(state.features, 'agent')}
       <button type="button" class="extButton" title={tr('hdr.agent')} aria-label={tr('hdr.agent')} onclick={() => silas.openAi('agent')}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v2M4 5h8a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 12 12H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 5zM6 8.2v.1M10 8.2v.1M6 14h4" /></svg>
       </button>
-      <button type="button" class="extButton" title={tr('hdr.pageTheme')} aria-label={tr('hdr.pageTheme')} onclick={() => silas.togglePageTheme()}>
+      {/if}
+      <button type="button" class="extButton" title={tr('hdr.pageTheme')} aria-label={tr('hdr.pageTheme')} aria-pressed={state.pageTheme === 'dark'} onclick={() => silas.togglePageTheme()}>
         {#if state.pageTheme === 'dark'}
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 9.6A5.6 5.6 0 1 1 6.4 2.8a4.4 4.4 0 0 0 6.8 6.8z" /></svg>
         {:else}
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8" /><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" /></svg>
         {/if}
       </button>
+      {#if featureEnabled(state.features, 'sync')}
       <button type="button" class="extButton" title={tr('hdr.sync')} aria-label={tr('hdr.sync')} onclick={() => silas.toggleSync()}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6.5A5 5 0 0 0 4 5M3 2.5V5h2.5M3 9.5A5 5 0 0 0 12 11M13 13.5V11h-2.5" /></svg>
       </button>
+      {/if}
       {#if state.record}
         <!-- Action recording is running (Pro): the red dot and "Stop" are the only way to stop and save the scenario -->
         <button type="button" class="extButton recb" title={tr('hdr.recStop')} aria-label={tr('hdr.recStop')} onclick={() => silas.stopRecordingCall()}>
@@ -512,7 +568,7 @@
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 5.2A1.7 1.7 0 0 1 4.2 3.5h7.1c.5 0 .9.4.9.9v.8" /><path d="M2.5 5.2v6.3c0 .6.5 1 1 1h9c.6 0 1-.4 1-1V6.2c0-.6-.4-1-1-1h-9c-.5 0-1-.4-1-1z" /><circle cx="10.9" cy="8.8" r="0.9" fill="currentColor" stroke="none" /></svg>
         </button>
       {/if}
-      {#if state.chat}
+      {#if state.chat && featureEnabled(state.features, 'chat')}
         <!-- Chat on the right (Pro). The button is absent entirely when there is no Pro: a lock button in place of a working one is deceiving the buyer.
              The dot is unread; the count comes from main, there is no chat in the header itself. -->
         <button type="button" class="extButton chatb" title={tr('hdr.chat')} aria-label={tr('hdr.chat')} onclick={() => silas.toggleChat()}>
@@ -522,6 +578,7 @@
       {/if}
   {/snippet}
   {#snippet translateBtn()}
+      {#if featureEnabled(state.features, 'translation')}
       {#if site}
         <!-- Page translation. The text goes to a server the user chose themselves (main/translation.ts): if not chosen,
              the button explains this and opens settings instead of sending the page silently to who knows where. -->
@@ -529,11 +586,12 @@
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h5.5M4.4 4c0 2.6-.9 4.6-2.4 5.8M3 6.4c.6 1.9 2 3.1 3.6 3.6M8.4 13.5l2.6-7 2.6 7M9.6 11.2h3.4" /></svg>
         </button>
       {/if}
+      {/if}
   {/snippet}
   {#snippet dlBtn()}
       {#if (state.downloads?.total ?? 0) > 0}
         <!-- Profile downloads: the button opens the panel (Ctrl+J); the dot means there are running ones or ones awaiting confirmation -->
-        <button type="button" class="dlbtn" class:busy={(state.downloads?.going ?? 0) + (state.downloads?.waitingList ?? 0) > 0} class:news={state.downloads?.newOnes} title={state.downloads?.newOnes ? tr('dl.button.news') : tr('dl.tip')} aria-label="Загрузки" onclick={() => silas.toggleDownloads()}>
+        <button type="button" class="dlbtn" class:busy={(state.downloads?.going ?? 0) + (state.downloads?.waitingList ?? 0) > 0} class:news={state.downloads?.newOnes} title={state.downloads?.newOnes ? tr('dl.button.news') : tr('dl.tip')} aria-label={tr('dl.title')} onclick={() => silas.toggleDownloads()}>
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5 6.8L8 9.8l3-3M3 12.5h10" /></svg>
           {#if (state.downloads?.waitingList ?? 0) > 0}<span class="dlwarn"></span>{/if}
         </button>
@@ -662,7 +720,7 @@
   header { position: relative; display: flex; flex-direction: column; background: var(--pv-header-bg, var(--bg-raised)); box-shadow: inset 0 -1px 0 var(--line); box-sizing: border-box; min-height: 100vh; height: 100vh; overflow: clip;
     /* A window without a system title bar: we drag by empty places of the header, and everything clickable below is explicitly no-drag. */
     -webkit-app-region: drag; }
-  :is(button, input, select, textarea, label, .tab, .notice, .el, .handle, :global(.strip)) { -webkit-app-region: no-drag; }
+  :is(button, input, label, .tab, .notice, .el, .handle, :global(.strip)) { -webkit-app-region: no-drag; }
 
   /* ---- Tabs ---- */
   .logo { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-right: 4px; opacity: 0.9; }
@@ -683,8 +741,9 @@
   .strip::-webkit-scrollbar-thumb { background: var(--line-hi); border-radius: 2px; }
   .strip::-webkit-scrollbar-track { background: transparent; }
   .tabs > .plus { align-self: flex-end; margin-bottom: 4px; flex: none; }
-  /* No focus ring is needed on a tab: after the keyboard it stayed as a square around the title (complaint, 12-03) */
+  /* Draw keyboard focus inside the tab shape so it cannot clip at the window edge. */
   .tab:focus, .tab:focus-visible { outline: none; }
+  .tab:focus-visible::after { box-shadow: inset 0 0 0 1px var(--ring); }
   /* Fitts's law, as in Chrome: a tab is clickable even if the cursor is pressed to the very top of the window. Between the window edge and the visible
      tab there are 3 px, which used to be "dead", and you had to aim (complaint 2026-12-04). */
   .fav { flex: none; width: 14px; height: 14px; border-radius: 3px; object-fit: contain; pointer-events: none; }
@@ -695,7 +754,7 @@
      trick with a transparent border-top made the top corners of the fill and the edge differ in radius, and the outline "went past the edges" (2026-12-04). */
   .tab { box-sizing: border-box; isolation: isolate; position: relative; display: flex; align-items: center; gap: 6px; height: 34px; max-width: 200px; min-width: 72px; padding: 3px 8px 0 12px; border-radius: var(--pill);
     background: transparent; color: var(--dim); font-size: var(--fs-12); transition: color var(--t) var(--ease); }
-  .tab::after { content: ''; position: absolute; inset: 3px 0 0 0; z-index: -1; border-radius: var(--pill); background: var(--tab-bg, transparent); transition: background var(--t) var(--ease); pointer-events: none; }
+  .tab::after { content: ''; position: absolute; inset: 3px 0 0 0; z-index: -1; border-radius: inherit; background: var(--tab-bg, transparent); transition: background var(--t) var(--ease); pointer-events: none; }
   .tab:hover { --tab-bg: var(--glass); color: var(--text); }
   .tab.lifted { --tab-bg: var(--glass-hi); color: var(--text); z-index: 2; cursor: grabbing; }
   .tab.lifted::after { box-shadow: var(--shadow-thumb); }
@@ -705,35 +764,26 @@
   .moveOut-tip { flex: none; align-self: center; margin-left: 8px; padding: 3px 8px; border-radius: var(--pill); white-space: nowrap;
     background: var(--glass-hi); border: 1px solid var(--line-hi); color: var(--dim-2); font-size: var(--fs-10); pointer-events: none; }
   .tab.active { --tab-bg: var(--glass-hi); color: var(--text); }
-  /* Holo-edge: a gradient in a 1px frame via a mask: the iridescence only at the edge, the text under it stays clean. */
-  .tab.active::before { content: ''; position: absolute; inset: 3px 0 0 0; padding: 1px; border-radius: var(--pill); background: var(--mark); opacity: 0.85; pointer-events: none;
+  /* The profile color identifies the active tab without coloring its contents. */
+  .tab.active::before { content: ''; position: absolute; inset: 3px 0 0 0; padding: 1px; border-radius: inherit; background: var(--mark); opacity: 0.85; pointer-events: none;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
   /* The red record button: a danger color, pulses softly so that it cannot be forgotten on */
   .recb { color: var(--danger, #ff5a6e); animation: rec-puls 1.4s ease-in-out infinite; }
   @keyframes rec-puls { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
   @media (prefers-reduced-motion: reduce) { .recb { animation: none; } }
   .tab button { background: transparent; border: 0; padding: 0; cursor: pointer; }
-  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; text-align: left; }
+  .tabtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; border-radius: var(--r-xs); }
   .x { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--dim); opacity: 0;
     transition: opacity var(--t) var(--ease), background var(--t) var(--ease), transform var(--t-tap) var(--ease); }
-  .tab:hover .x, .x:focus-visible { opacity: 1; }
+  .tab:hover .x, .tab.active .x, .tab:focus-within .x { opacity: 1; }
   .x:hover { background: var(--glass-hi); color: var(--text); }
   .x:active { transform: scale(0.9); }
   .plus { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 2px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); cursor: pointer;
     transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
   .plus:hover { background: var(--glass); color: var(--text); }
   .plus:active { transform: scale(0.92); }
-  /* The page load bar: 2 px along the bottom edge of the header. Inside runs a holo segment a third of the width: a 1.6 s cycle
-     (design/animacii.md). This is the only place where we show waiting: decorating it is not allowed, but not showing it
-     is not allowed either: the user must see that the browser is busy, not "nothing is happening". */
-  .loading { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; pointer-events: none; }
-  .loading i { display: block; width: 34%; height: 100%; border-radius: 1px; background: var(--chrome);
-    animation: running 1600ms linear infinite; }
-  @keyframes running { from { transform: translateX(-110%); } to { transform: translateX(400%); } }
-  /* "Reduce motion": we turn off the running but keep the bar itself: it is a state, not decoration (rule 5) */
-  @media (prefers-reduced-motion: reduce) {
-    .loading i { width: 100%; animation: none; opacity: .5; }
-  }
   /* Loading: a pulsing holo dot instead of the favicon. The duration is a token, not milliseconds. */
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--chrome); animation: pulse calc(var(--t-panel) * 4) var(--ease) infinite; }
   @keyframes pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.15); } }
@@ -758,16 +808,19 @@
   .line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--p-1); pointer-events: none; z-index: 70; }
   .notice.insp { border-top-style: dashed; }  .ic { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--dim); cursor: pointer;
     transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
-  .ic:hover { background: var(--glass); color: var(--text); }
-  .ic:active { transform: scale(0.92); }
+  .ic:enabled:hover { background: var(--glass); color: var(--text); }
+  .ic:enabled:active { transform: scale(0.96); }
+  .ic:disabled { opacity: 0.35; cursor: default; }
   .addr { flex: 1; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 6px; padding: 0 14px; border-radius: var(--pill); background: var(--glass); border: 1px solid var(--line); color: var(--dim);
     transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease); }
-  .addr:focus-within { border-color: var(--ring); box-shadow: 0 0 0 4px var(--ring-soft); color: var(--text); }
+  .addr:hover { border-color: var(--line-hi); }
+  .addr:focus-within { border-color: var(--ring); box-shadow: inset 0 0 0 1px var(--ring-soft); color: var(--text); }
   .lock { flex: none; }
   .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mark); }
   .addr input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-13); user-select: text; }
   .addr input::placeholder { color: var(--dim-2); }
-  .dlbtn { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); cursor: pointer; -webkit-app-region: no-drag; }
+  .dlbtn { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); cursor: pointer; -webkit-app-region: no-drag;
+    transition: background var(--t) var(--ease), color var(--t) var(--ease); }
   .dlbtn:hover { background: var(--glass); color: var(--text); } .dlbtn.busy { color: var(--steel-hi); }
   /* Highlight: the panel has something new, but it did not open itself (it opens once per session) */
   .dlbtn.news { color: var(--text); background: var(--glass-hi); box-shadow: inset 0 0 0 1px var(--ring); }
@@ -816,7 +869,7 @@
     transition: background var(--t) var(--ease), border-color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
   .live { flex: none; padding: 0 4px; color: var(--dim-2); font-size: var(--fs-11); white-space: nowrap; }
   .live.warn { color: var(--warn); }
-  .chip:hover, .chip.open { background: var(--glass-hi); border-color: var(--line-hi); }
+  .chip:hover { background: var(--glass-hi); border-color: var(--line-hi); }
   .chip:active { transform: scale(0.97); }
   /* The country code on the chip: a short mark showing from which address the profile sits. "No proxy" as a warning,
      because that is the main way accounts get linked: the same address for different profiles. */
@@ -831,14 +884,14 @@
   .nm { font-size: var(--fs-12); font-weight: 500; }
   .md { font-size: var(--fs-10); color: var(--dim-2); }
   /* Extension icons and the puzzle: size and behavior like the downloads button next to them: it is one row, it must not jump */
-  .extButton { display: flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-xs);
+  .extButton { display: flex; align-items: center; justify-content: center; flex: none; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-xs);
     background: transparent; color: var(--dim); cursor: pointer; transition: background var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-tap) var(--ease); }
   .extButton:hover { background: var(--glass-hi); color: var(--text); }
   .extButton:active { transform: scale(0.92); }
   .extButton img { display: block; border-radius: 3px; }
   .extButton .letter { font-size: var(--fs-11); font-weight: 600; color: var(--text); }
   .chev { color: var(--dim); transition: transform var(--t) var(--ease); }
-  .chip.open .chev { transform: rotate(180deg); }
+  :is(.ic, .plus, .dlbtn, .shield, .chip, .extButton, .x):focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
 
   /* ===== macOS, as in Safari: ONE toolbar row (52 px), a tab row (32 px) only while there are two or more tabs ===== */
   /* The header is a container: groups drop out by ITS width (not the window's), so nothing can climb onto the address field. */
@@ -880,6 +933,7 @@
   header.mac .tab::after { inset: 0; border-radius: 0; }
   header.mac .tab.active::before { display: none; }
   header.mac .tab.active { --tab-bg: var(--glass-hi); }
-  header.mac .tab .title { flex: 0 1 auto; text-align: center; }
+  header.mac .tab .title { flex: 1 1 auto; justify-content: center; text-align: center; }
   header.mac .tab .x { position: absolute; left: 8px; top: 50%; translate: 0 -50%; border-radius: 6px; }
+  .strictTag { flex: none; font-size: var(--fs-11); font-weight: 600; color: var(--dim-2); padding: 2px 3px; white-space: nowrap; border: 1px solid var(--line); border-radius: 4px; }
 </style>

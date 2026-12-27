@@ -14,6 +14,17 @@ export interface ClientHints {
   navigatorPlatform: string // navigator.platform
 }
 
+export interface ServiceWorkerProfile {
+  hardwareConcurrency?: number
+  deviceMemory?: number
+  languages?: string[]
+  userAgent?: string
+  platform?: string
+  clientHints?: ClientHints
+  denyHighEntropyUa?: boolean
+  ios?: boolean
+}
+
 export interface Fingerprint {
   ch: ClientHints
   userAgent: string
@@ -27,16 +38,19 @@ export interface Fingerprint {
   webglRenderer: string
   // The canvas noise seed: the profile's own, one for everyone in "Privacy" mode.
   seed: number
+  // Keep Chromium's native screen, font and graphics behavior in Privacy mode.
+  nativeRendering?: boolean
+  // Keep the navigator values that Chromium also exposes in native Workers.
+  nativeWorkerValues?: boolean
+  nativeLanguage?: boolean
+  nativePlatform?: boolean
   // The device preset (MacBook): the font set we answer "present" for (otherwise ordinary Windows), and the screen pixel density
   fonts?: string[]
   dpr?: number
   touch?: number // maxTouchPoints of the phone preset
   // The iPhone preset: Safari has no Client Hints, navigator.userAgentData, deviceMemory or window.chrome: they must be removed, not faked
+  denyHighEntropyUa?: boolean
   ios?: boolean
   // The name of the one-time bridge to main for the permissions.query spoof (created by preload; the spoof takes the function and removes the name from window at once)
   permissionsBridge?: string
-  // The ready source that applies the worker spoof (made in preload from fp: the spoof function itself must stay self-contained, so it gets it as data)
-  workerPrelude?: string
-  // A Windows fingerprint on a machine that is not Windows (a Mac, Linux): the Windows-only fonts (Calibri, Cambria) are brought as metric-compatible open fonts under the Windows names
-  winFonts?: boolean
 }

@@ -11,29 +11,42 @@
 // it binds the subscription, it does not encrypt the disk.
 //
 // Passwords do NOT get into logs, error texts, UI state or profile exports. A password goes out (to a page)
-// in exactly one way: autofilling a field on THE SAME host it was saved for.
-import { app } from 'electron'
+// in exactly one way: autofilling a field on the exact web origin it was saved for.
+import { app, type WebContents, type WebFrameMain } from 'electron'
 import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, rename } from 'node:fs/promises'
 import { vaultAvailable, encrypt, decrypt, writeQueue } from './vault'
 import { tr } from '../shared/i18n'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 
-export interface PasswordRecord { host: string; login: string; updated: number }
-interface Full extends PasswordRecord { password: string }
+export interface PasswordRecord { host: string; login: string; updated: number; originBound: boolean }
+interface Full extends Omit<PasswordRecord, 'originBound'> { password: string }
 
 const MAX_PER_PROFILE = 500 // more than that is no longer a password manager but someone's database; a ceiling just in case
 const LOGIN_LENGTH = 200
 const PASSWORD_LENGTH = 400
 
-/** Host from the address. Subdomains are NOT merged: a password from mail.example.com is not offered on shop.example.com. */
+/** The existing field name is kept on disk, but new records bind to a full
+ * canonical HTTP(S) origin: scheme, host and (non-default) port. Old records
+ * contain just a hostname and cannot safely be promoted to an origin. */
+const MAX_ORIGIN_LENGTH = 512
 export function passwordHost(url: string): string {
   try {
     const u = new URL(url)
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return ''
-    return u.hostname.toLowerCase()
+    return u.origin.length <= MAX_ORIGIN_LENGTH ? u.origin : ''
+  } catch { return '' }
+}
+export function isPasswordOriginKey(key: string): boolean { return !!key && passwordHost(key) === key }
+/** Require a current, top-level, non-opaque web frame. Never trust a page's
+ * supplied origin or a stale frame from an earlier navigation. */
+export function passwordFrameOrigin(wc: WebContents, frame: WebFrameMain | null | undefined): string {
+  try {
+    if (!frame || frame.detached !== false || frame.parent !== null || wc.isDestroyed()) return ''
+    const origin = passwordHost(frame.url)
+    return origin && frame.origin === origin && passwordHost(wc.getURL()) === origin ? origin : ''
   } catch { return '' }
 }
 
@@ -90,7 +103,7 @@ export class Passwords {
 
   /** List for the screen: WITHOUT passwords. A password goes out only on a separate "copy" request. */
   list(profileNumber: number): PasswordRecord[] {
-    return (this.read()[String(profileNumber)] ?? []).map((zz) => ({ host: zz.host, login: zz.login, updated: zz.updated }))
+    return (this.read()[String(profileNumber)] ?? []).map((zz) => ({ host: zz.host, login: zz.login, updated: zz.updated, originBound: isPasswordOriginKey(zz.host) }))
   }
 
   /**
@@ -98,6 +111,7 @@ export class Passwords {
    * account ourselves (one site may have a work and a personal one), so we give the list of logins and ask the user.
    */
   forHost(profileNumber: number, host: string): { login: string; password: string } | null {
+    if (!isPasswordOriginKey(host)) return null
     const own = (this.read()[String(profileNumber)] ?? []).filter((zz) => zz.host === host)
     if (own.length !== 1) return null
     return { login: own[0].login, password: own[0].password }
@@ -105,6 +119,7 @@ export class Passwords {
 
   /** All logins for a host, newest first: the user picks from them in the plate when there are several. */
   hostLogins(profileNumber: number, host: string): string[] {
+    if (!isPasswordOriginKey(host)) return []
     return (this.read()[String(profileNumber)] ?? []).filter((zz) => zz.host === host)
       .sort((a, b) => b.updated - a.updated).map((zz) => zz.login)
   }
@@ -113,11 +128,13 @@ export class Passwords {
   // Stored per profile and ONLY by host: this is not a password but the user's decision "do not ask me here".
   // A separate list is needed rather than an absent entry: otherwise the question would pop up again at every sign-in.
   isNever(profileNumber: number, host: string): boolean {
-    return (this.everything().never[String(profileNumber)] ?? []).includes(host)
+    const list = this.everything().never[String(profileNumber)] ?? []
+    // Legacy hostname-wide refusals remain refusals, never inferred grants.
+    return list.includes(host) || (isPasswordOriginKey(host) && list.includes(new URL(host).hostname))
   }
   neverList(profileNumber: number): string[] { return [...(this.everything().never[String(profileNumber)] ?? [])] }
   never(profileNumber: number, host: string, enable: boolean): void {
-    if (!host) return
+    if (!host || (enable && !isPasswordOriginKey(host))) return
     const nn = this.everything().never
     const kk = String(profileNumber)
     const was = nn[kk] ?? []
@@ -136,7 +153,7 @@ export class Passwords {
 
   /** Save or update. Called ONLY after the user's consent. */
   save(profileNumber: number, host: string, login: string, password: string): void {
-    if (!host || !password) return
+    if (!isPasswordOriginKey(host) || !password) return
     const ll = login.slice(0, LOGIN_LENGTH), pp = password.slice(0, PASSWORD_LENGTH)
     const dd = this.read()
     const kk = String(profileNumber)
@@ -165,6 +182,24 @@ export class Passwords {
     return (this.read()[String(profileNumber)] ?? []).find((x) => x.host === host && x.login === login)?.password ?? null
   }
 
+
+  /** Startup recovery, including per-profile autofill and never-save records. */
+  async purgeProfiles(ids: number[]): Promise<boolean> {
+    if (!ids.length) return true
+    if (this.unreadable || (!this.available() && existsSync(this.file))) return false
+    const vv = this.everything()
+    for (const id of ids) { delete vv.pp[String(id)]; delete vv.never[String(id)] }
+    vv.ll = vv.ll.filter(item => item.profile === undefined || !ids.includes(item.profile))
+    if (!existsSync(this.file) && !this.available()) return true
+    if (!this.available()) return false
+    const snapshot = JSON.stringify(vv)
+    return this.enqueue(async () => {
+      const temporary = this.file + '.purge.tmp'
+      await writeFile(temporary, await encrypt(snapshot))
+      await rename(temporary, this.file)
+    })
+  }
+
   removeProfile(profileNumber: number): void {
     const vv = this.everything()
     const kk = String(profileNumber)
@@ -181,13 +216,14 @@ export class Passwords {
     const output: Array<PasswordRecord & { profile: number }> = []
     for (const [kk, list] of Object.entries(this.read())) {
       const profile = Number(kk)
-      for (const zz of list) output.push({ profile, host: zz.host, login: zz.login, updated: zz.updated })
+      for (const zz of list) output.push({ profile, host: zz.host, login: zz.login, updated: zz.updated, originBound: isPasswordOriginKey(zz.host) })
     }
     return output.sort((a, b) => b.updated - a.updated)
   }
 
   /** Logins for this host from OTHER profiles. Shown only as a list and filled in only by the user's choice. */
   foreignLogins(profileNumber: number, host: string): Array<{ profile: number; login: string }> {
+    if (!isPasswordOriginKey(host)) return []
     const output: Array<{ profile: number; login: string }> = []
     for (const [kk, list] of Object.entries(this.read())) {
       if (Number(kk) === profileNumber) continue
@@ -223,9 +259,10 @@ export class Passwords {
   // A generated password lives in memory (NOT on disk) until the user submits the form: wc.id + host -> password.
   // When the page sends a pair with exactly this password, it is saved by itself: the user did not see it and could not retype it.
   private generated = new Map<string, string>()
-  rememberGeneration(wcId: number, host: string, password: string): void { this.generated.set(wcId + '|' + host, password) }
+  rememberGeneration(wcId: number, host: string, password: string): void { if (isPasswordOriginKey(host)) this.generated.set(wcId + '|' + host, password) }
   /** Whether this password was generated by us for this tab and site (and we forget it at once). */
   fromGeneration(wcId: number, host: string, password: string): boolean {
+    if (!isPasswordOriginKey(host)) return false
     const kk = wcId + '|' + host
     if (this.generated.get(kk) !== password) return false
     this.generated.delete(kk); return true
@@ -252,9 +289,9 @@ export class Passwords {
     const clean: Record<string, Full[]> = {}
     for (const [kk, list] of Object.entries(parsed.pp)) {
       if (!Array.isArray(list)) continue
-      const own = list.filter((zz) => zz && typeof zz.host === 'string' && typeof zz.login === 'string' && typeof zz.password === 'string')
+      const own = list.filter((zz) => zz && typeof zz.host === 'string' && zz.host.length <= MAX_ORIGIN_LENGTH && typeof zz.login === 'string' && typeof zz.password === 'string')
         .slice(0, MAX_PER_PROFILE)
-        .map((zz) => ({ host: zz.host.toLowerCase().slice(0, 253), login: zz.login.slice(0, LOGIN_LENGTH), password: zz.password.slice(0, PASSWORD_LENGTH), updated: Number(zz.updated) || Date.now() }))
+        .map((zz) => ({ host: zz.host, login: zz.login.slice(0, LOGIN_LENGTH), password: zz.password.slice(0, PASSWORD_LENGTH), updated: Number(zz.updated) || Date.now() }))
       if (own.length) clean[kk] = own
     }
     this.data = { pp: clean, never: parsed.never, ll: parsed.ll }; this.unreadable = false; this.writeOut()
@@ -279,7 +316,7 @@ function parse(j: unknown): Inside {
   const never: Record<string, string[]> = {}
   for (const [kk, list] of Object.entries(rawValue)) {
     if (!Array.isArray(list)) continue
-    const hosts = list.filter((hh): hh is string => typeof hh === 'string' && !!hh).map((hh) => hh.toLowerCase().slice(0, 253)).slice(0, MAX_PER_PROFILE)
+    const hosts = list.filter((hh): hh is string => typeof hh === 'string' && !!hh && hh.length <= MAX_ORIGIN_LENGTH).slice(0, MAX_PER_PROFILE)
     if (hosts.length) never[kk] = hosts
   }
   const passwords: Record<string, Full[]> = {}

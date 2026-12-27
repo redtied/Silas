@@ -7,6 +7,7 @@ import { renameLegacyKeys } from '../shared/legacy-keys'
 import { join } from 'node:path'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { FileSizeError, readBoundedSync } from './read-bounded'
 import { EXTENSION, FormatError, checkContent, unpack, pack, type ArchiveFile } from './silastheme'
 import { BUILT_IN, BACKGROUND_FACTORY, SURFACE_FACTORY, OPACITY_BY_TYPE, DIMMING_BY_TYPE, checkTheme, type Theme, type SurfaceType, type SurfaceItem } from '../shared/theme'
 import { CH } from '../shared/ipc'
@@ -96,8 +97,7 @@ export class Themes {
     for (const ff of readdirSync(this.folder).filter((x) => x.toLowerCase().endsWith('.json'))) {
       try {
         const pp = join(this.folder, ff)
-        if (statSync(pp).size > MAX_SIZE) continue
-        const rr = checkTheme(renameLegacyKeys(JSON.parse(readFileSync(pp, 'utf8'))))
+        const rr = checkTheme(renameLegacyKeys(JSON.parse(readBoundedSync(pp, MAX_SIZE).toString('utf8'))))
         if ('theme' in rr && !BUILT_IN.some((tt) => tt.name === rr.theme.name) && !this.custom.some((x) => x.theme.name === rr.theme.name)) this.custom.push({ theme: rr.theme, file: pp })
       } catch { /* a broken or foreign file in the themes folder: we skip it */ }
     }
@@ -336,16 +336,13 @@ export class Themes {
   // Separate from the dialogs, so it can be tested without a window. ask is the user's decision about the arrangement.
   async importFile(pathName: string, ask: () => Promise<boolean>): Promise<{ ok: true; nameText: string } | Errors> {
     try {
-      const size = statSync(pathName).size
       if (/\.silastheme$/i.test(pathName)) {
-        if (size > 460 * 1048576) return { errors: [tr('m.themes.fileOver460MbNot')] }
         let parsedOut
-        try { parsedOut = checkContent(unpack(readFileSync(pathName))) } catch (e) { return { errors: e instanceof FormatError ? e.reasons : [tr('m.themes.couldNotReadArchive')] } }
+        try { parsedOut = checkContent(unpack(readBoundedSync(pathName, 460 * 1048576))) } catch (e) { return { errors: e instanceof FileSizeError ? [tr('m.themes.fileOver460MbNot')] : e instanceof FormatError ? e.reasons : [tr('m.themes.couldNotReadArchive')] } }
         return await this.acceptTheme(parsedOut.theme, parsedOut.media, ask)
       }
-      if (size > MAX_SIZE) return { errors: [tr('m.themes.fileOver20KbNot')] }
       let json: unknown
-      try { json = renameLegacyKeys(JSON.parse(readFileSync(pathName, 'utf8'))) } catch { return { errors: [tr('m.themes.fileNotJson')] } }
+      try { json = renameLegacyKeys(JSON.parse(readBoundedSync(pathName, MAX_SIZE).toString('utf8'))) } catch (e) { return { errors: [tr(e instanceof FileSizeError ? 'm.themes.fileOver20KbNot' : 'm.themes.fileNotJson')] } }
       return await this.acceptTheme(json, new Map(), ask)
     } catch { return { errors: [tr('m.themes.couldNotReadFile')] } }
   }

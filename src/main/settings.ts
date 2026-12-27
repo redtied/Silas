@@ -4,31 +4,35 @@
 import { app, nativeTheme } from 'electron'
 import { join, isAbsolute } from 'node:path'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import type { SilasSettings, NewProfileDefaults, FingerprintSettings, BackupSettings } from '../shared/ipc'
+import type { SilasSettings, NewProfileDefaults, BackupSettings } from '../shared/ipc'
 import { SEARCH_ENGINES, DEFAULT_SEARCH } from '../shared/search'
 import { tr, isLanguage } from '../shared/i18n'
+import { initialThemeName } from '../shared/theme'
 import { renameLegacyKeys } from '../shared/legacy-keys'
+import { featureEnabled, mergeFeatures, type FeatureSettings, type OptionalFeature } from '../shared/features'
 
-const NEW: NewProfileDefaults = { mode: 'privacy', syncZone: true, syncLanguage: true, geoByCountry: true, hideWebrtc: true, clientHints: true }
+const NEW: NewProfileDefaults = { mode: 'privacy', syncZone: false, syncLanguage: false, geoByCountry: false, hideWebrtc: true, clientHints: false }
 // tabMinutes: 30 is the same as the profile sleep, and just as deliberate. More aggressive is not allowed: sleep loses an unfilled
 // form and page state, and a user whose typed text vanished at the tenth minute will not trust this setting any more.
 const SLEEP = { minutes: 30, ceiling: 8, cacheCleaning: true, tabMinutes: 30 }
-const DEFAULT: SilasSettings = { slowDownBackground: false, searchEngine: DEFAULT_SEARCH, newProfile: { ...NEW }, sleep: { ...SLEEP }, theme: tr('sapp.steel') }
+const DEFAULT: SilasSettings = { slowDownBackground: false, searchEngine: DEFAULT_SEARCH, newProfile: { ...NEW }, sleep: { ...SLEEP }, theme: 'Steel', pageTheme: 'light' }
 
-/** The colour scheme websites see (prefers-color-scheme): light for everybody by default. Applied to every page at once, no restart. */
+/** Native website appearance preference. The saved choice is applied by Chromium, not site-specific code. */
 export const applyPageTheme = (mode: 'light' | 'dark' | 'system' | undefined): void => { nativeTheme.themeSource = mode === 'dark' ? 'dark' : mode === 'system' ? 'system' : 'light' }
 
 export class Settings {
+  onFeaturesChanged: ((features: FeatureSettings) => void) | null = null
+  onPageThemeChanged: (() => void) | null = null
   private file = join(app.getPath('userData'), 'settings.json')
   private data: SilasSettings = { ...DEFAULT, newProfile: { ...NEW }, sleep: { ...SLEEP } }
   // The layout used to live here (field `look`), now it is part of the theme. We read the old field once, Themes carries it into the theme and asks to delete it.
   private old: unknown = undefined
 
-  constructor() {
+  constructor(systemDark = nativeTheme.shouldUseDarkColors) {
     try {
       if (existsSync(this.file)) {
         const j = renameLegacyKeys(JSON.parse(readFileSync(this.file, 'utf8')))
-        this.data = { ...DEFAULT, ...j, newProfile: { ...NEW, ...(j?.newProfile ?? {}) }, sleep: { ...SLEEP, ...(j?.sleep ?? {}) }, ...(j?.themeEdits && typeof j.themeEdits === 'object' ? { themeEdits: j.themeEdits } : {}) }
+        this.data = { ...DEFAULT, ...j, newProfile: { ...NEW, ...(j?.newProfile ?? {}), mode: "privacy", syncZone: false, syncLanguage: false, geoByCountry: false, clientHints: false }, sleep: { ...SLEEP, ...(j?.sleep ?? {}) }, ...(j?.themeEdits && typeof j.themeEdits === 'object' ? { themeEdits: j.themeEdits } : {}) }
         // LANGUAGE MIGRATION. The settings file exists but has no language: so it is an old install, from the time when the interface was
         // Russian and there was no choice: we keep Russian, otherwise after an update everything would suddenly turn English for the user
         // (that is what happened on 2026-12-03). A fresh install gets English below, in the "no file" branch.
@@ -38,19 +42,35 @@ export class Settings {
         // We check extension paths like everything else from the file: a planted path is foreign code loaded into a profile
         this.data.extensions = goodPaths(j?.extensions)
       } else {
-        this.data.language = 'en' // fresh install: English by default (the build is downloaded from all over the world)
+        this.data.language = 'en'
+        this.data.theme = initialThemeName(systemDark)
+        this.data.pageTheme = 'light' // website preference only; the interface theme still follows the OS
       }
     } catch {
       // A broken file must not crash startup: we roll back to the default.
     }
+    if (this.data.pageTheme !== 'light' && this.data.pageTheme !== 'dark' && this.data.pageTheme !== 'system') this.data.pageTheme = 'light'
+    delete this.data.pageThemeOverride
+    this.data.features = mergeFeatures(undefined, this.data.features)
+    if (!this.data.translation) this.data.translation = { server: 'https://translate.google.com', language: this.data.language ?? 'en' }
   }
 
   get(): SilasSettings { return this.data }
+  enabled(feature: OptionalFeature): boolean { return featureEnabled(this.data.features, feature) }
   oldLook(): unknown { return this.old }
   removeOldLook(): void { this.old = undefined; writeFileSync(this.file, JSON.stringify(this.data, null, 2)) } // the file is rewritten already without the `look` field
 
   // The page sends a partial object; we accept only known fields of the right type and discard the rest.
   set(pp: Partial<SilasSettings>): void {
+    let featuresChanged = false
+    const previousPageTheme = this.data.pageTheme
+    if (pp && 'features' in pp) {
+      const next = mergeFeatures(this.data.features, pp.features)
+      if (JSON.stringify(next) !== JSON.stringify(this.data.features)) {
+        this.data.features = next
+        featuresChanged = true
+      }
+    }
     if (pp && 'extensions' in pp) this.data.extensions = goodPaths(pp.extensions)
     const ai = pp?.aiPanel
     if (ai && typeof ai === 'object' && (ai.service === 'claude' || ai.service === 'gpt' || ai.service === 'agent') && Number.isInteger(ai.widthPx) && ai.widthPx >= 200 && ai.widthPx <= 1200) this.data.aiPanel = { service: ai.service, widthPx: ai.widthPx }
@@ -113,22 +133,14 @@ export class Settings {
     const nn = pp?.newProfile as Partial<NewProfileDefaults> | undefined
     if (nn && typeof nn === 'object') {
       const dd = this.data.newProfile
-      if (nn.mode === 'privacy' || nn.mode === 'profiles') dd.mode = nn.mode
-      for (const kk of ['syncZone', 'syncLanguage', 'geoByCountry', 'hideWebrtc', 'clientHints'] as const) if (typeof nn[kk] === 'boolean') dd[kk] = nn[kk]
-      if (nn.fp && typeof nn.fp === 'object') {
-        // The full set comes from the page; we check every field the same way as the profile form (profiles.ts)
-        const f = nn.fp, r: FingerprintSettings = {}
-        if (Array.isArray(f.languages) && f.languages.length) r.languages = f.languages.filter((s) => typeof s === 'string' && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(s)).slice(0, 5)
-        if (Number.isInteger(f.cores) && f.cores! >= 1 && f.cores! <= 32) r.cores = f.cores
-        if (Number.isInteger(f.memory) && [1, 2, 4, 8, 16].includes(f.memory!)) r.memory = f.memory
-        if (f.screen && Number.isInteger(f.screen.width) && Number.isInteger(f.screen.height)) r.screen = { width: f.screen.width, height: f.screen.height }
-        if (Number.isInteger(f.gpu) && f.gpu! >= 0) r.gpu = f.gpu
-        if (typeof f.timezone === 'string') { try { new Intl.DateTimeFormat('en-US', { timeZone: f.timezone }); r.timezone = f.timezone } catch { /* not IANA */ } }
-        if (Object.keys(r).length) dd.fp = r; else delete dd.fp
-      }
+      dd.mode = "privacy"; dd.syncZone=false; dd.syncLanguage=false; dd.geoByCountry=false; dd.clientHints=false
+      if (typeof nn.hideWebrtc === "boolean") dd.hideWebrtc = nn.hideWebrtc
+      delete dd.fp
       if ('proxyLibraryId' in nn) { if (Number.isInteger(nn.proxyLibraryId)) dd.proxyLibraryId = nn.proxyLibraryId; else delete dd.proxyLibraryId }
     }
     writeFileSync(this.file, JSON.stringify(this.data, null, 2))
+    if (featuresChanged) this.onFeaturesChanged?.(this.data.features!)
+    if (previousPageTheme !== this.data.pageTheme) this.onPageThemeChanged?.()
   }
 }
 

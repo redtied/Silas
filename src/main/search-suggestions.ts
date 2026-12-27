@@ -7,13 +7,14 @@
 //  - without cookies and without a Referer header (credentials: 'omit'), so suggestions are not tied to a search engine account;
 //  - no more than once per 150 ms on the page side, an answer shorter than 3 seconds, the excess is dropped;
 //  - we trust the answer only as data: strings only, length and count limited, the page inserts them via textContent.
-import { ipcMain, type IpcMainInvokeEvent, type Session } from 'electron'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { ipcMain, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
+import { isTrustedStartSender } from './internal-page'
 import { CH, type SearchEngine } from '../shared/ipc'
 import type { Settings } from './settings'
+import { readBoundedText } from './read-bounded-response'
 
-const PAGES_FOLDER = pathToFileURL(join(__dirname, '../startpage')).href + '/'
+const SUGGESTION_REPLY_LIMIT = 64 * 1024
+
 const ADDRESSES: Record<SearchEngine, (q: string) => string> = {
   google: (q) => `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`,
   duckduckgo: (q) => `https://duckduckgo.com/ac/?type=list&q=${encodeURIComponent(q)}`,
@@ -37,17 +38,21 @@ export async function requestTips(sess: Session, searchEngine: SearchEngine, req
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 3000)
   try {
-    const rr = await sess.fetch(doing(q), { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
-    if (!rr.ok) return []
-    return parseReply(JSON.parse(await rr.text()))
+    const rr = await sess.fetch(doing(q), { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', headers: { Accept: 'application/json' } })
+    if (!rr.ok) { await rr.body?.cancel().catch(() => {}); return [] }
+    const text = await readBoundedText(rr, SUGGESTION_REPLY_LIMIT)
+    return text === null ? [] : parseReply(JSON.parse(text))
   } catch { return [] } finally { clearTimeout(timer) }
 }
 
-export function attachSearchTips(settings: Settings): void {
+export function attachSearchTips(settings: Settings, currentSession: (wc: WebContents) => Session | undefined): void {
   ipcMain.handle(CH.searchTipsInfo, async (e: IpcMainInvokeEvent, request: unknown): Promise<string[]> => {
-    if (!e.senderFrame?.url.startsWith(PAGES_FOLDER) || typeof request !== 'string') return []
+    if (!isTrustedStartSender(e, ['index.html']) || typeof request !== 'string') return []
     const nn = settings.get()
     if (!nn.searchTips) return []
-    return requestTips(e.sender.session, nn.searchEngine, request) // the sender tab's session: through its proxy, not directly
+    const ses=currentSession(e.sender)
+    if (!ses || ses!==e.sender.session) return []
+    const found=await requestTips(ses, nn.searchEngine, request)
+    return currentSession(e.sender)===ses && settings.get().searchTips ? found : []
   })
 }

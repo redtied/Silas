@@ -14,18 +14,30 @@
 // in plain text but refuse: this rule stayed as it was.
 import { safeStorage } from 'electron'
 
+// Electron's Linux basic_text fallback uses a built-in password, not a
+// protected keyring (Electron safeStorage documentation). Refuse that backend.
+export function trustedVaultBackend(platform: string, backend?: string): boolean {
+  return platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(backend ?? '')
+}
 let accessible = false
 export async function openVault(): Promise<boolean> {
-  try { accessible = await safeStorage.isAsyncEncryptionAvailable() } catch { accessible = false }
+  try {
+    accessible = await safeStorage.isAsyncEncryptionAvailable()
+    if (accessible && process.platform === 'linux') accessible = trustedVaultBackend(process.platform, safeStorage.getSelectedStorageBackend())
+  } catch { accessible = false }
   if (!accessible) console.error('[vault] system encryption is unavailable: secrets will not be saved')
   return accessible
 }
 export const vaultAvailable = (): boolean => accessible
 
-export const encrypt = (text: string): Promise<Buffer> => safeStorage.encryptStringAsync(text)
+export const encrypt = (text: string): Promise<Buffer> => {
+  if (!accessible) return Promise.reject(new Error('Secure system storage is unavailable'))
+  return safeStorage.encryptStringAsync(text)
+}
 
 // re-encrypt: the system changed the key (or a stronger one appeared): what was read is worth writing anew, the storage does this
 export async function decrypt(cipher: Buffer): Promise<{ text: string; reEncrypt: boolean }> {
+  if (!accessible) throw new Error('Secure system storage is unavailable')
   const rr = await safeStorage.decryptStringAsync(cipher)
   return { text: rr.result, reEncrypt: rr.shouldReEncrypt }
 }

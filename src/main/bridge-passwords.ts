@@ -9,7 +9,7 @@ import { ipcMain, clipboard, type IpcMainEvent, type IpcMainInvokeEvent, type We
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH } from '../shared/ipc'
-import { Passwords, passwordHost } from './passwords'
+import { Passwords, passwordFrameOrigin } from './passwords'
 import type { Windows } from './windows'
 import type { Settings } from './settings'
 import type { Pin } from './pin'
@@ -20,10 +20,10 @@ const PAGES_FOLDER = pathToFileURL(join(__dirname, '../startpage')).href + '/'
 const isOurs = (e: IpcMainInvokeEvent) => !!e.senderFrame && e.senderFrame.url.startsWith(PAGES_FOLDER)
 const QUESTION_LIFETIME = 60_000
 
-interface Waiting { profileNumber: number; host: string; login: string; password: string; timer: ReturnType<typeof setTimeout> }
+interface Waiting { profileNumber: number; host: string; login: string; password: string; owner: WebContents; timer: ReturnType<typeof setTimeout> }
 // We wait for a login choice: we do NOT hold the password in this record, we take it from storage after the choice. Holding it in memory
 // while the plate hangs for a minute is pointless.
-interface AwaitsChoice { profileNumber: number; host: string; wc: WebContents; timer: ReturnType<typeof setTimeout> }
+interface AwaitsChoice { profileNumber: number; host: string; wc: WebContents; owner: WebContents; timer: ReturnType<typeof setTimeout> }
 
 export function attachPasswords(passwords: Passwords, windows: Windows, settings: Settings, pin: Pin, profiles: Profiles): void {
   const waitingList = new Map<number, Waiting>()
@@ -38,7 +38,7 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
     if (!isEnabled() || typeof loginName !== 'string' || typeof password !== 'string' || !password) return
     if (!windows.shared.account.signedIn()) return
     // The address is taken from the sender: a page could send any
-    const host = passwordHost(e.senderFrame?.url ?? '')
+    const host = passwordFrameOrigin(e.sender, e.senderFrame)
     const profileNumber = senderProfile(e.sender)
     if (!host || profileNumber === undefined || profileNumber <= 0) return
     if (passwords.isNever(profileNumber, host)) return // the user said "don't ask me here": stay silent
@@ -51,7 +51,7 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
     const id = ++counter
     const timer = setTimeout(() => waitingList.delete(id), QUESTION_LIFETIME)
     timerUnref(timer)
-    waitingList.set(id, { profileNumber, host, login: loginName, password, timer })
+    waitingList.set(id, { profileNumber, host, login: loginName, password, owner: win.ui.webContents, timer })
     win.askPassword(id, host, loginName, st === 'other')
   })
 
@@ -61,9 +61,10 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
     const zz = waitingList.get(id as number)
     if (!zz) return
     // Only the header of the window that asked can answer
-    if (!windows.list.some((oo) => oo.ui.webContents === e.sender)) return
+    if (zz.owner !== e.sender) return
     clearTimeout(zz.timer)
     waitingList.delete(id as number)
+    if (!profiles.find(zz.profileNumber)) return
     // "Never for this site" is not just "no": we record the decision, otherwise the question would pop up at every sign-in
     if (ok === 'never') { passwords.never(zz.profileNumber, zz.host, true); return }
     if (ok !== true) return
@@ -75,21 +76,21 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
   // --- autofill: what to fill in on this page ---
   ipcMain.handle(CH.passwordForPage, (e) => {
     if (!isEnabled() || !windows.shared.account.signedIn()) return null
-    const host = passwordHost(e.senderFrame?.url ?? '')
+    const host = passwordFrameOrigin(e.sender, e.senderFrame)
     const profileNumber = senderProfile(e.sender)
     if (!host || profileNumber === undefined || profileNumber <= 0) return null
     const one = passwords.forHost(profileNumber, host)
-    if (one) return one
+    if (one) return { ...one, origin: host }
     // There are several logins: we do not choose ourselves (one site can have a work and a personal one). But we don't show the plate at once either:
     // it would pop up on every visit to the site, even when the user is just reading. We tell the page "there are
     // several": it will ask when the user taps the sign-in field.
-    return passwords.hostLogins(profileNumber, host).length > 1 ? { several: true } : null
+    return passwords.hostLogins(profileNumber, host).length > 1 ? { several: true, origin: host } : null
   })
 
   // --- the user tapped the sign-in field, and this site has several logins: ask which to fill in ---
   ipcMain.on(CH.passwordAskChoice, (e: IpcMainEvent) => {
     if (!isEnabled() || !windows.shared.account.signedIn()) return
-    const host = passwordHost(e.senderFrame?.url ?? '')
+    const host = passwordFrameOrigin(e.sender, e.senderFrame)
     const profileNumber = senderProfile(e.sender)
     if (!host || profileNumber === undefined || profileNumber <= 0) return
     const logins = passwords.hostLogins(profileNumber, host)
@@ -101,7 +102,7 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
     const id = ++counter
     const timer = setTimeout(() => awaitingChoice.delete(id), QUESTION_LIFETIME)
     timerUnref(timer)
-    awaitingChoice.set(id, { profileNumber, host, wc: e.sender, timer })
+    awaitingChoice.set(id, { profileNumber, host, wc: e.sender, owner: win.ui.webContents, timer })
     win.passwordChoice(id, host, logins.slice(0, 4)) // more than four will not fit in the plate, and the newest go first
   })
 
@@ -110,14 +111,14 @@ export function attachPasswords(passwords: Passwords, windows: Windows, settings
     if (!Number.isInteger(id) || typeof loginName !== 'string') return
     const zz = awaitingChoice.get(id as number)
     if (!zz) return
-    if (!windows.list.some((oo) => oo.ui.webContents === e.sender)) return // only the window header answers
+    if (zz.owner !== e.sender) return // only the header that asked can answer
     clearTimeout(zz.timer)
     awaitingChoice.delete(id as number)
-    if (zz.wc.isDestroyed()) return
+    if (zz.wc.isDestroyed() || !profiles.find(zz.profileNumber) || !isEnabled() || !windows.shared.account.signedIn() || senderProfile(zz.wc) !== zz.profileNumber) return
     // The page may have gone to another site while the plate hung: give the password only if the host is THE SAME
-    if (passwordHost(zz.wc.getURL()) !== zz.host) return
+    if (passwordFrameOrigin(zz.wc, zz.wc.mainFrame) !== zz.host) return
     const pp = passwords.password(zz.profileNumber, zz.host, loginName)
-    if (pp) zz.wc.send(CH.passwordFillChannel, { login: loginName, password: pp })
+    if (pp) zz.wc.send(CH.passwordFillChannel, { login: loginName, password: pp, origin: zz.host })
   })
 
   // --- shared vault and personal data (the "Passwords" screen in app settings) ---

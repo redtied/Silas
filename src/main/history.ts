@@ -16,8 +16,8 @@
 // WRITING IS NOT ON EVERY NAVIGATION. Encrypting the whole list on every navigation is tens of kilobytes per click on a weak
 // machine. So: in memory at once, to disk with a delay and always on exit.
 import { app } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { existsSync, mkdirSync, realpathSync, lstatSync } from 'node:fs'
 import { readFile, writeFile, readdir, rename, unlink } from 'node:fs/promises'
 import { vaultAvailable, encrypt, decrypt, writeQueue } from './vault'
 import { tr } from '../shared/i18n'
@@ -120,7 +120,7 @@ export class History {
       // writeQueue does NOT throw but returns false on failure, so we look at the result instead of attaching .catch (it would not fire).
       // On failure: mark the profile "dirty" again so that the next change or the exit tries once more, and tell the user once per series.
       void this.enqueue(async () => {
-        if (emptyOne) { await unlink(file).catch(() => {}); return }
+        if (emptyOne) { try { await unlink(file) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e }; return }
         await writeFile(file, await encrypt(snapshot))
       }).then((okFlag) => {
         if (okFlag) { this.failureSaid = false; return }
@@ -133,9 +133,11 @@ export class History {
   }
 
   /** App exit: flush the unwritten to disk. Otherwise the history of the last seconds of work would be lost. */
-  onExit(): void {
+  async onExit(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
     this.write()
+    // Wait behind all already queued writes, even when there were no new dirty profiles.
+    await this.enqueue(async () => {})
   }
 
   // --- history ---
@@ -241,6 +243,38 @@ export class History {
     delete this.everything().ii[kk]; delete this.everything().zz[kk]
     if (was || existsSync(join(this.folder, kk + '.bin'))) this.deferWrite(kk)
     this.unreadables.delete(kk) // the profile is deleted entirely: its corrupted file must be deleted too
+  }
+
+
+  /** Delete only the requested profile histories, including legacy shared archives. */
+  async purgeProfiles(ids: number[]): Promise<boolean> {
+    if (!ids.length) return true
+    for (const id of ids) {
+      this.removeProfile(id)
+      this.dirty.delete(String(id))
+    }
+    const root = app.getPath('userData')
+    return this.enqueue(async () => {
+      // The old migrated copy can hold the same history; keep the other profiles untouched.
+      for (const file of [this.oldFile, this.oldFile + '.migrated']) {
+        if (!existsSync(file)) continue
+        if (!this.available()) throw new Error('Legacy history could not be decrypted')
+        const raw = renameLegacyKeys(JSON.parse((await decrypt(await readFile(file))).text)) as Inside
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid legacy history')
+        for (const id of ids) { if (raw.ii) delete raw.ii[String(id)]; if (raw.zz) delete raw.zz[String(id)] }
+        const temporary = file + '.purge.tmp'
+        await writeFile(temporary, await encrypt(JSON.stringify(raw)))
+        await rename(temporary, file)
+      }
+      if (existsSync(this.folder)) {
+        const base = realpathSync(root)
+        if (lstatSync(this.folder).isSymbolicLink() || relative(base, realpathSync(this.folder)) !== 'history') throw new Error('Unexpected history folder')
+      }
+      for (const id of ids) {
+        const file = join(this.folder, String(id) + '.bin')
+        try { await unlink(file) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e }
+      }
+    })
   }
 
   /** For the ENCRYPTED backup (backup.ts): out only into a copy with the user's password. */

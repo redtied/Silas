@@ -11,6 +11,8 @@
 import { session, type Session } from 'electron'
 import { ROUTE, type OrderReply, type PurchaseMenu, type OrderStatus, type PurchaseError } from '../shared/pro'
 import { workerAddresses } from './pay-config'
+import { isProxyRoute } from './proxy-routing'
+import { readBoundedText } from './read-bounded-response'
 
 const TIMEOUT = 12_000
 const REPLY_LIMIT = 32 * 1024 // our Worker answers in hundreds of bytes; a megabyte in a reply is no longer it
@@ -23,23 +25,27 @@ export type Reply<T> = { ok: T } | { error: PurchaseError }
 // requesting something") and a hole: whoever answers wpad assigns the proxy to our purchase. So an explicit direct, as with profile tabs without a proxy.
 let directReady: Promise<Session> | null = null
 export async function purchaseSession(profileNumber: number, sample: string): Promise<Session | null> {
-  if (profileNumber <= 0) {
+  if (!Number.isInteger(profileNumber) || profileNumber < 0) return null
+  if (profileNumber === 0) {
     directReady ??= (async () => { const s = session.fromPartition('silas-pay'); await s.setProxy({ mode: 'direct' }); return s })()
     return directReady
   }
   const ses = session.fromPartition(`persist:profile-${profileNumber}`)
-  try { if (/direct/i.test(await ses.resolveProxy(sample))) return null } catch { return null }
+  try { if (!isProxyRoute(await ses.resolveProxy(sample))) return null } catch { return null }
   return ses
 }
 
-export async function ask<T>(pathName: string, bodyData: unknown, profileNumber: number, parse: (j: unknown) => T | null): Promise<Reply<T>> {
+export async function ask<T>(pathName: string, bodyData: unknown, profileNumber: number, parse: (j: unknown) => T | null,
+  allowed: () => boolean = () => true): Promise<Reply<T>> {
   const addresses = workerAddresses()
   if (!addresses.length) return { error: 'unconfigured' }
   let bypassProxy = 0
   for (const address of addresses) {
+    if (!allowed()) return { error: 'profil' }
     // The check is for EACH address separately: the profile session may lead one address through the proxy and another (loopback, an exception
     // from the rules) directly. Such an address is skipped, not "tried as it goes".
     const ses = await purchaseSession(profileNumber, address)
+    if (!allowed()) return { error: 'profil' }
     if (!ses) { bypassProxy++; continue }
     let r: Response
     try {
@@ -50,11 +56,11 @@ export async function ask<T>(pathName: string, bodyData: unknown, profileNumber:
     } catch { continue } // could not reach it: try the fallback address
     // Reached it: from here the answer of THIS address is final. Going to the fallback with the same request after a clear refusal is not allowed:
     // that way "too often" would turn into "let's try again from another entrance".
-    if (r.status === 429) return { error: 'tooOften' }
-    if (r.status >= 500) continue // The Worker fell at this entrance: the fallback may be alive
+    if (r.status === 429) { await r.body?.cancel().catch(() => {}); return { error: 'tooOften' } }
+    if (r.status >= 500) { await r.body?.cancel().catch(() => {}); continue } // The Worker fell at this entrance: the fallback may be alive
     try {
-      const text = await r.text()
-      if (text.length > REPLY_LIMIT) return { error: 'refusal' }
+      const text = await readBoundedText(r, REPLY_LIMIT)
+      if (text === null) return { error: 'refusal' }
       const j = JSON.parse(text) as { error?: unknown }
       if (j && typeof j === 'object' && typeof j.error === 'string') return { error: j.error === 'tooOften' ? 'tooOften' : j.error === 'taken' ? 'taken' : 'refusal' }
       if (!r.ok) return { error: 'refusal' }
@@ -100,4 +106,4 @@ export function parseMenu(j: unknown): PurchaseMenu | null {
   return plans.length && methods.length ? { plans, methods } : null
 }
 
-export const requestMenu = (profileNumber: number) => ask(ROUTE.menu, {}, profileNumber, parseMenu)
+export const requestMenu = (profileNumber: number, allowed?: () => boolean) => ask(ROUTE.menu, {}, profileNumber, parseMenu, allowed)

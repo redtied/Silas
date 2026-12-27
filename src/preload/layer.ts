@@ -6,10 +6,15 @@ import { CH } from '../shared/ipc'
 // The interface language for ALL overlays (profile menu, context menu, downloads, search, plate). Before, only the header (ui.ts) took it, and the profile menu
 // showed in English with a Russian interface: the overlay bundle has no language, and the default is English (shared/i18n.ts).
 // All these preloads include layer.ts, so one insertion here cures them all.
+let language: 'en' | 'ru' = 'en'
 try {
-  const language: string = ipcRenderer.sendSync(CH.languageSync)
+  language = ipcRenderer.sendSync(CH.languageSync) === 'ru' ? 'ru' : 'en'
   webFrame.executeJavaScript(`window.__silasLanguage = ${JSON.stringify(language)}`).catch(() => {})
 } catch { /* without a language the overlay stays in English: no reason to crash preload */ }
+// These five preloads are for internal browser layers, not website documents.
+const placeLanguage = () => { if (document.documentElement) document.documentElement.lang = language }
+placeLanguage()
+document.addEventListener('DOMContentLoaded', placeLanguage, { once: true })
 
 // Report "the layer is drawn" for main (main/layer.ts, the watchdog): a layer silent for 3 seconds is removed from the window, because an invisible
 // whole-window layer eats mouse and keyboard and looks like a hung browser. We wrap the state handler: it ran without error,

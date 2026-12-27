@@ -2,7 +2,7 @@
 // (punycode, as on the address plate): this decision determines from which IP and in which account the user will enter the site.
 // The profile is not chosen for the user: a list with no preselection. The "remember for the domain" box creates a site rule (site-rules.ts).
 const S = { url: '', profiles: [], remember: false, request: '' }
-const hostAsText = (u) => { try { return new URL(u).host } catch { return u } }
+const hostAsText = (u) => { try { return new URL(u).host || (new URL(u).protocol === 'file:' ? decodeURIComponent(new URL(u).pathname) : u) } catch { return u } }
 
 function draw() {
   const tt = $('w-body'); tt.replaceChildren()
@@ -30,7 +30,7 @@ function draw() {
   const cancel = button(tr('common.cancel'), () => O.closeSmoothly(), 'btn')
   const bottom = makeEl('div', 'w-bottom'); bottom.append(cancel)
   const address = makeEl('div', 'w-number', hostName); address.style.cssText += ';font-size:var(--fs-18);letter-spacing:0;word-break:break-all'
-  tt.append(makeEl('h1', 'w-heading', tr('choose.title')), makeEl('p', 'w-why', tr('choose.lead')), address, makeEl('div', 'w-note', S.url.slice(0, 200)), makeEl('div'), search, sp, tick, bottom)
+  tt.append(makeEl('h1', 'w-heading', tr('choose.title')), makeEl('p', 'w-why', tr('choose.lead')), address, makeEl('div', 'w-note', S.url.slice(0, 200)), makeEl('div'), search, sp, ...(S.url.startsWith('file:') ? [] : [tick]), bottom)
   list()
 }
 

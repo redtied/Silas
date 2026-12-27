@@ -3,11 +3,13 @@
 // the whole window: we do not cover the page under it, it stays live while you search.
 // Search state is PER TAB (text, "3 / 17"): the plate draws the active one's state, switch tabs and come back and each has its own.
 // Chromium draws the highlight of matches: it sets the color, we do not recolor it. We insert no highlight of our own into the site DOM.
-import { WebContentsView, ipcMain, type BaseWindow, type WebContents } from 'electron'
+import { WebContentsView, type BaseWindow, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
+import { pathToFileURL } from 'node:url'
+import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import { CH, type SearchEvent, type SearchState } from '../shared/ipc'
 import type { Tabs } from './tabs'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const WIDTH = 372, HEIGHT = 46, FIELD = 10 // plate + field for the shadow; the FIELD is a margin around it so the shadow is not clipped by the view boundary
 
@@ -24,7 +26,7 @@ export class FindInPage {
   private states = new Map<number, State>() // tab -> state; an entry exists = the tab has a search open
 
   constructor(private win: BaseWindow, private tabList: Tabs) {
-    ipcMain.on(CH.findEvent, (e, ev: SearchEvent) => { if (this.ownItem(e.sender)) this.event(ev) })
+    onWindowIpc(win, CH.findEvent, (e, ev: SearchEvent) => { if (this.ownItem(e.sender)) this.event(ev) })
     tabList.findOpen = () => void this.open()
     tabList.findClose = () => this.closeIf()
     tabList.onFound = (id, r) => {
@@ -52,6 +54,7 @@ export class FindInPage {
     // A tab chosen after the plate would lie ABOVE it: we put the plate back on top
     tabList.toTop.push(() => { if (this.shown && this.view) this.win.contentView.addChildView(this.view) })
     win.on('resize', () => this.layout())
+    onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.shown = false; this.states.clear(); destroyWindowView(win, v) })
   }
 
   private ownItem(wc: WebContents): boolean { return !!this.view && wc === this.view.webContents }
@@ -62,7 +65,7 @@ export class FindInPage {
     v.setBackgroundColor('#00000000') // otherwise the view would fill the page under it with black
     v.webContents.on('did-finish-load', () => { this.ready = true; if (this.shown) this.send(this.focusAfterLoad); this.focusAfterLoad = false })
     this.watchdog = new Watchdog(v.webContents, 'find', (destroy) => this.layerFailure(destroy))
-    v.webContents.loadFile(join(__dirname, '../renderer/find.html')).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
+    v.webContents.loadURL(pathToFileURL(join(__dirname, '../renderer/find.html')).href).catch(() => {}) // a load failure will be reported to the watchdog by did-fail-load
     return v
   }
 

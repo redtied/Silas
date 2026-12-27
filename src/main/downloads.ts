@@ -1,290 +1,278 @@
-// Downloads. session.on('will-download') is attached to the partition of EVERY profile (not default), so a file always knows whose it is.
-// Rules matter more than the interface:
-//  - The downloads folder is PER PROFILE (by default "Downloads/Silas/<profile name>"). One shared folder for all profiles would mix what we separate.
-//  - "Always ask where to save" is a switch in the profile, off by default (then the system file picker).
-//  - Programs (.exe .msi .bat .cmd .scr .ps1 .lnk .jar .vbs) get a separate warning BEFORE saving: until confirmed the file lies in quarantine
-//    (userData/profile-data/<id>/quarantine, cleaned at start), not in the user's folder. We don't forbid it, but don't pretend it is a picture either.
-//  - We NEVER open a downloaded file ourselves and give no "open" button next to "done". Only "show in folder".
-//  - Honestly: Electron cannot resume a download after an app restart. An interrupted one is shown as interrupted and we offer to download again.
-//    Pause/resume within one run work.
+// Downloads are owned by one numeric profile and one live item. Persistent
+// metadata (URLs, local paths and filenames) is encrypted like browser history.
 import { app, dialog, shell, type DownloadItem, type Session } from 'electron'
-import { join, extname, dirname, isAbsolute } from 'node:path'
-import { existsSync, mkdirSync, renameSync, copyFileSync, unlinkSync, rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
-import type { Download, DownloadAction, DownloadState } from '../shared/ipc'
+import { join, extname, dirname, basename, isAbsolute, resolve } from 'node:path'
+import { existsSync, mkdirSync, copyFileSync, unlinkSync, lstatSync, realpathSync, constants } from 'node:fs'
+import type { Download, DownloadAction } from '../shared/ipc'
 import type { Profiles } from './profiles'
-import { root, profileDataFolder } from './profile-data'
+import { checkedQuarantineFolder, removeQuarantineFolder, removeProfileDataFolder, removeLegacyDownloadsPending, validDataId } from './profile-data'
+import { readDownloadStore, writeDownloadStore, retryUrl, MAX_IN_LIST, type DownloadsFile } from './downloads-store'
+import { defaultDownloadFolder, downloadsConflict, usesAnotherDefaultFolder } from './download-paths'
+import { vaultAvailable, writeQueue } from './vault'
 import { tr } from '../shared/i18n'
-import { renameLegacyKeys } from '../shared/legacy-keys'
 
-const STATES: DownloadState[] = ['running', 'paused', 'confirm', 'done', 'cancelled', 'interrupted']
-interface DownloadsFile { cleanup?: boolean; spisok: Download[] }
-// Executable things on every system we run on: Windows installers and scripts, macOS disk images, packages and shell scripts, Linux packages and AppImage.
 const PROGRAMS = /\.(exe|msi|bat|cmd|scr|ps1|lnk|jar|vbs|dmg|pkg|app|command|sh|tool|terminal|workflow|scpt|scptd|action|appimage|deb|rpm|run|desktop)$/i
-const MAX_IN_LIST = 50
-
-const cleanName = (ss: string, reserve: string): string => {
-  const rr = ss.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\.+/, '').replace(/[. ]+$/, '').slice(0, 120)
-  return rr || reserve
+const cleanName=(s:string,reserve:string):string=>{
+  const n=s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'_').replace(/^\.+/,'').replace(/[. ]+$/,'').slice(0,120)
+  const name=n||reserve
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)?'_'+name:name
 }
-// A free name in the folder: "file.pdf", "file (1).pdf", ...
-function freePath(folder: string, nameText: string): string {
-  const rr = extname(nameText), base = rr ? nameText.slice(0, -rr.length) : nameText
-  let pathName = join(folder, nameText), n = 1
-  while (existsSync(pathName)) pathName = join(folder, `${base} (${n++})${rr}`)
-  return pathName
+function freePath(folder:string,name:string):string {
+  const ext=extname(name),base=ext?name.slice(0,-ext.length):name
+  let path=join(folder,name),n=1
+  while(existsSync(path))path=join(folder,base+' ('+(n++)+')'+ext)
+  return path
 }
-function moveFile(from: string, vv: string): void {
-  try { renameSync(from, vv) } catch { copyFileSync(from, vv); try { unlinkSync(from) } catch { /* a temporary file remained: the launch will clean it up */ } } // renameSync does not work across disks
-}
+type OwnedItem={profile:number; item:DownloadItem; record:Download}
+const key=(profile:number,id:number)=>profile+':'+id
 
 export class Downloads {
-  private lists = new Map<number, Download[]>() // profile -> its downloads (newest first)
-  private items = new Map<number, DownloadItem>()
-  private sessions = new Map<number, Session>()
-  private attached = new Set<number>()
-  private counter = 0
-  private timer: ReturnType<typeof setTimeout> | undefined
-  private last = new Map<number, { t: number; byte: number }>()
-  onChange: ((profileNumber: number, newOne: boolean) => void) | null = null
-  // The download list is stored IN THE PROFILE DATA (profile-data/<id>/downloads.json): the user must find yesterday's file, and a shared list
-  // for all profiles would mix what we separate. The program quarantine is there too, not in the system temp folder.
-  access: () => boolean = () => true // until the number is entered, resuming and "download again" do not work (they go to the network from the profile partition)
-  private cleaning = new Map<number, boolean>() // "clear the list on exit" is per profile
-  private dirty = new Set<number>()
-  private writeTimer: ReturnType<typeof setTimeout> | undefined
+  private lists=new Map<number,Download[]>()
+  private items=new Map<string,OwnedItem>()
+  private sessions=new Map<number,Session>()
+  private listeners=new Map<number,(_e:Electron.Event,item:DownloadItem)=>void>()
+  private counter=0
+  private last=new Map<string,{t:number;byte:number}>()
+  private timers=new Map<number,ReturnType<typeof setTimeout>>()
+  private cleaning=new Map<number,boolean>()
+  private dirty=new Set<number>()
+  private unreadable=new Set<number>()
+  private retired=new Set<number>()
+  private writeTimer:ReturnType<typeof setTimeout>|undefined
+  private enqueue=writeQueue('downloads.bin')
+  private saveWarning=false
+  onChange:((profileNumber:number,newOne:boolean)=>void)|null=null
+  onPersistenceWarning:(()=>void)|null=null
+  onDestinationWarning:(()=>void)|null=null
+  access:()=>boolean=()=>true
 
-  constructor(private profiles: Profiles) {
-    this.removeQuarantines()
+  constructor(private profiles:Profiles){}
+  private active(id:number):boolean {return validDataId(id)&&!!this.profiles.find(id)&&!this.retired.has(id)}
+  private persistable(id:number):boolean {return this.active(id)&&!this.profiles.find(id)?.oneTime&&!this.unreadable.has(id)&&vaultAvailable()}
+  // Read only existing, ordinary profiles before any download can use a restored
+  // ID. No plaintext fallback when system protection is unavailable.
+  async initialize():Promise<boolean> {
+    let ok=removeLegacyDownloadsPending()
+    for(const p of this.profiles.all()) {
+      if(!removeQuarantineFolder(p.id))ok=false
+      if(p.oneTime)continue
+      try {
+        const loaded=await readDownloadStore(p.id)
+        if(!loaded.valid){this.unreadable.add(p.id);ok=false;continue}
+        const ff=loaded.value
+        this.cleaning.set(p.id,ff.cleanup===true)
+        const list=ff.cleanup?[]:ff.spisok.map(d=>({...d,id:++this.counter,profileId:p.id}))
+        this.lists.set(p.id,list)
+        if(loaded.migrate) {
+          const saved=await writeDownloadStore(p.id,{cleanup:ff.cleanup===true,spisok:list},()=>this.persistable(p.id))
+          if(!saved) {ok=false;this.unreadable.add(p.id)}
+        }
+      } catch {this.unreadable.add(p.id);ok=false}
+    }
+    return ok
   }
-
-  private quarantine = (id: number) => join(profileDataFolder(id), 'quarantine')
-  private listFile = (id: number) => join(profileDataFolder(id), 'downloads.json')
-
-  // The quarantine is cleaned at app START: if it crashed mid-download, a foreign executable must not stay on the user's disk.
-  // We also remove the old location (userData/downloads-pending) where the quarantine used to be.
-  private removeQuarantines(): void {
-    try { rmSync(join(app.getPath('userData'), 'downloads-pending'), { recursive: true, force: true }) } catch { /* no such folder */ }
-    try { for (const pp of readdirSync(root())) rmSync(join(root(), pp, 'quarantine'), { recursive: true, force: true }) } catch { /* profile-data does not exist yet */ }
+  private load(id:number):Download[] {
+    if(!this.active(id))return []
+    const prev=this.lists.get(id)
+    if(prev)return prev
+    const list:Download[]=[];this.lists.set(id,list);return list
   }
-
-  private readFile2(id: number): DownloadsFile {
-    try {
-      const j = renameLegacyKeys(JSON.parse(readFileSync(this.listFile(id), 'utf8'))) as Partial<DownloadsFile>
-      const listing = Array.isArray(j.spisok) ? j.spisok : []
-      const pure: Download[] = []
-      for (const x of listing.slice(0, MAX_IN_LIST)) {
-        // The file lies on disk and may have been edited by hand: we take only known fields of known types
-        if (!x || typeof x !== 'object' || !Number.isInteger(x.id) || typeof x.nameText !== 'string' || !STATES.includes(x.state)) continue
-        const running = x.state === 'running' || x.state === 'paused' || x.state === 'confirm'
-        pure.push({ id: x.id, profileId: id, nameText: x.nameText.slice(0, 200), url: String(x.url ?? '').slice(0, 2000), pathName: running ? '' : String(x.pathName ?? '').slice(0, 520), size: Number(x.size) || 0, received: Number(x.received) || 0, speed: 0,
-          // A download interrupted by a restart cannot be resumed (Electron cannot): show it as interrupted and offer to download again
-          state: running ? 'interrupted' : x.state, program: x.program === true, finished: running ? false : x.finished === true })
-      }
-      return { cleanup: j.cleanup === true, spisok: pure }
-    } catch { return { spisok: [] } }
+  list(id:number):Download[] {return this.load(id)}
+  digest(id:number):{total:number;going:number;waitingList:number}{
+    const ss=this.list(id)
+    return {total:ss.length,going:ss.filter(d=>d.state==='running'||d.state==='paused').length,waitingList:ss.filter(d=>d.state==='confirm').length}
   }
-  // Lazily: there are hundreds of profiles, we read the list of whichever was actually asked about
-  private load(id: number): Download[] {
-    let ss = this.lists.get(id)
-    if (ss) return ss
-    const ff = this.readFile2(id)
-    this.cleaning.set(id, ff.cleanup === true)
-    // The box was checked but there was no clean exit (a crash): the list is still on disk, and on this run it is no longer needed
-    ss = ff.cleanup ? [] : ff.spisok
-    this.lists.set(id, ss)
-    // Numbers of new downloads must not collide with those of restored ones
-    for (const dd of ss) this.counter = Math.max(this.counter, dd.id)
-    if (ff.cleanup && ff.spisok.length) this.markDirty(id)
-    return ss
-  }
-  private markDirty(id: number): void {
+  private markDirty(id:number):void {
+    if(!this.persistable(id))return
     this.dirty.add(id)
-    if (!this.writeTimer) this.writeTimer = setTimeout(() => this.writeDirty(), 400)
+    if(!this.writeTimer)this.writeTimer=setTimeout(()=>{void this.writeDirty()},400)
   }
-  private writeDirty(): void {
-    clearTimeout(this.writeTimer); this.writeTimer = undefined
-    for (const id of this.dirty) {
-      const ff: DownloadsFile = { spisok: this.lists.get(id) ?? [], ...(this.cleaning.get(id) ? { cleanup: true } : {}) }
-      try { mkdirSync(profileDataFolder(id), { recursive: true }); writeFileSync(this.listFile(id), JSON.stringify(ff)) } catch { console.error('[downloads] the profile list was not written') }
-    }
-    this.dirty.clear()
+  private warn():void {if(!this.saveWarning){this.saveWarning=true;this.onPersistenceWarning?.()}}
+  private snapshot(id:number,clear=false):DownloadsFile {
+    return {cleanup:this.cleaning.get(id)===true,spisok:clear?[]:this.load(id).map(d=>({...d}))}
   }
-  clearOnExit(id: number): boolean { this.load(id); return this.cleaning.get(id) === true }
-  setClearOnExit(id: number, v: boolean): void { this.load(id); this.cleaning.set(id, v); this.markDirty(id) }
-
-  // App exit: flush what is unwritten, erase lists with the box checked (for all profiles, not just those opened in this run) and quarantines
-  onExit(): void {
-    this.writeDirty()
-    try {
-      for (const pp of readdirSync(root())) {
-        const id = Number(pp); if (!Number.isInteger(id)) continue
-        const ff = this.readFile2(id)
-        if (ff.cleanup && ff.spisok.length) writeFileSync(this.listFile(id), JSON.stringify({ cleanup: true, spisok: [] }))
-      }
-    } catch { /* profile-data does not exist yet */ }
-    this.removeQuarantines()
+  private save(id:number,clear=false):Promise<boolean>{
+    if(!this.persistable(id))return Promise.resolve(false)
+    const snapshot=this.snapshot(id,clear)
+    return this.enqueue(async()=>{
+      if(!this.persistable(id))return
+      if(!await writeDownloadStore(id,snapshot,()=>this.persistable(id)))throw new Error('Download metadata not saved')
+    }).then(ok=>{if(!ok)this.warn();return ok})
   }
-
-  // Profile folder: its own if set; otherwise a subfolder with its name (with a number on a name clash, so folders do not mix)
-  profileFolder(id: number): string {
-    const p = this.profiles.find(id)
-    if (p?.downloadFolder && isAbsolute(p.downloadFolder)) return p.downloadFolder
-    const base2 = join(app.getPath('downloads'), 'Silas')
-    const nameText = cleanName(p?.name ?? tr('m.downloads.profile2'), tr('m.downloads.profile', { id: String(id) }))
-    const sameName = this.profiles.all().filter((x) => cleanName(x.name, '') === nameText && !x.downloadFolder)
-    return join(base2, sameName.length > 1 ? `${nameText} #${id}` : nameText)
+  private async writeDirty(clearOnExit=false):Promise<void>{
+    clearTimeout(this.writeTimer);this.writeTimer=undefined
+    const ids=new Set(this.dirty);this.dirty.clear()
+    if(clearOnExit)for(const id of this.cleaning.keys())if(this.cleaning.get(id))ids.add(id)
+    await Promise.all([...ids].map(id=>this.save(id,clearOnExit&&this.cleaning.get(id)===true)))
   }
-
-  list(id: number): Download[] { return this.load(id) }
-  digest(id: number): { total: number; going: number; waitingList: number } {
-    const ss = this.list(id)
-    return { total: ss.length, going: ss.filter((x) => x.state === 'running' || x.state === 'paused').length, waitingList: ss.filter((x) => x.state === 'confirm').length }
+  clearOnExit(id:number):boolean{return this.active(id)&&this.cleaning.get(id)===true}
+  async setClearOnExit(id:number,v:boolean):Promise<void>{
+    if(!this.active(id))return
+    this.cleaning.set(id,v)
+    // Commit the checkbox immediately so a crash after the user enabled it does
+    // not revive the old list. Unreadable/disabled vaults cannot persist a change.
+    if(!this.profiles.find(id)?.oneTime && !await this.save(id))this.warn()
   }
-
-  // We attach the profile partition once (create() is called for every tab)
-  connect(ses: Session, profileId: number): void {
-    this.sessions.set(profileId, ses)
-    if (this.attached.has(profileId)) return
-    this.attached.add(profileId)
-    ses.on('will-download', (_e, item) => this.accept(profileId, item))
+  async onExit():Promise<void>{await this.writeDirty(true)}
+  // A stable default never changes on rename or when another profile is created.
+  profileFolder(id:number):string {
+    const p=this.profiles.find(id)
+    if(p?.downloadFolder&&isAbsolute(p.downloadFolder))return p.downloadFolder
+    return validDataId(id)?defaultDownloadFolder(app.getPath('downloads'),id):''
+  }
+  private destination(id:number):string{
+    if(!this.active(id))throw new Error('Profile no longer exists')
+    const folder=this.profileFolder(id)
+    if(!folder||usesAnotherDefaultFolder(folder,app.getPath('downloads'),id)||this.profiles.all().some(p=>p.id!==id&&downloadsConflict(folder,this.profileFolder(p.id)))){this.onDestinationWarning?.();throw new Error('Profile download folders overlap')}
+    return folder
   }
 
-  private accept(profileId: number, item: DownloadItem): void {
-    this.load(profileId) // before issuing a number: restored entries raise the counter, otherwise numbers would collide
-    const p = this.profiles.find(profileId)
-    const nameText = cleanName(item.getFilename(), tr('m.downloads.file'))
-    const program = PROGRAMS.test(nameText)
-    const id = ++this.counter
-    const d: Download = { id, profileId, nameText, url: item.getURL(), pathName: '', size: item.getTotalBytes(), received: 0, speed: 0, state: program ? 'confirm' : 'running', program, finished: false }
-    this.items.set(id, item)
-    const list = [d, ...this.list(profileId)]
-    this.lists.set(profileId, list.slice(0, MAX_IN_LIST))
-    const folder = this.profileFolder(profileId)
-    try {
-      if (program) {
-        // Quarantine: we download outside the user's folder; the file gets there only after an explicit "Save"
-        const kk = join(this.quarantine(profileId), String(id)); mkdirSync(kk, { recursive: true })
-        d.pathName = join(kk, nameText); item.setSavePath(d.pathName)
-      } else if (p?.downloadAsk) {
-        item.setSaveDialogOptions({ defaultPath: join(folder, nameText) }) // the system file picker; we learn the path after the choice
-      } else {
-        mkdirSync(folder, { recursive: true })
-        d.pathName = freePath(folder, nameText); item.setSavePath(d.pathName)
-      }
-    } catch { d.state = 'interrupted'; item.cancel() }
-    item.on('updated', (_e, state) => {
-      d.received = item.getReceivedBytes(); d.size = item.getTotalBytes()
-      const pathName = item.getSavePath(); if (pathName && !program) d.pathName = pathName // after the "ask" dialog the path appears here
-      if (state === 'interrupted') d.state = 'interrupted'
-      else if (d.state !== 'confirm') d.state = item.isPaused() ? 'paused' : 'running'
-      this.speed(d)
-      this.alert(profileId, false)
+  connect(ses:Session,profileId:number):void{
+    if(!this.active(profileId)||this.listeners.has(profileId))return
+    this.sessions.set(profileId,ses)
+    const listener=(_e:Electron.Event,item:DownloadItem)=>this.accept(profileId,item)
+    this.listeners.set(profileId,listener);ses.on('will-download',listener)
+  }
+  private itemKey(profileId:number,id:number):string{return key(profileId,id)}
+  private recordActive(d:Download):boolean{return this.active(d.profileId)&&this.list(d.profileId).includes(d)}
+  private accept(profileId:number,item:DownloadItem):void{
+    if(!this.active(profileId)){try{item.cancel()}catch{};return}
+    const p=this.profiles.find(profileId)
+    const name=cleanName(item.getFilename(),tr('m.downloads.file')),program=PROGRAMS.test(name),id=++this.counter
+    const d:Download={id,profileId,nameText:name,url:retryUrl(item.getURL()),pathName:'',size:item.getTotalBytes(),received:0,speed:0,state:program?'confirm':'running',program,finished:false}
+    const k=this.itemKey(profileId,id),owner={profile:profileId,item,record:d}
+    this.items.set(k,owner)
+    // Keep active/awaiting-confirmation records; a burst of new downloads cannot
+    // evict a live item and stop deletion from cancelling it.
+    const all=[d,...this.list(profileId)], keep=new Set(all.slice(0,MAX_IN_LIST))
+    this.lists.set(profileId,all.filter(x=>keep.has(x)||x.state==='running'||x.state==='paused'||x.state==='confirm'))
+    const live=()=>this.active(profileId)&&this.items.get(k)===owner
+    item.on('updated',(_e,state)=>{
+      if(!live())return
+      d.received=item.getReceivedBytes();d.size=item.getTotalBytes()
+      const path=item.getSavePath();if(path&&!program)d.pathName=path
+      if(state==='interrupted')d.state='interrupted';else if(d.state!=='confirm')d.state=item.isPaused()?'paused':'running'
+      this.speed(d);this.alert(profileId,false)
     })
-    item.once('done', (_e, result) => {
-      d.received = item.getReceivedBytes(); d.speed = 0
-      const pathName = item.getSavePath(); if (pathName && !program) d.pathName = pathName
-      if (result === 'completed') { d.finished = true; if (d.state !== 'confirm') d.state = 'done' }
-      else if (result === 'cancelled') { d.state = 'cancelled'; if (program) this.removeQuarantine(d) }
-      else d.state = 'interrupted'
-      this.items.delete(id)
-      this.alert(profileId, false, true)
+    item.once('done',(_e,result)=>{
+      if(!live())return
+      this.items.delete(k);this.last.delete(k)
+      d.received=item.getReceivedBytes();d.speed=0
+      const path=item.getSavePath();if(path&&!program)d.pathName=path
+      if(result==='completed'){d.finished=true;if(d.state!=='confirm')d.state='done'}
+      else if(result==='cancelled'){d.state='cancelled';if(program)this.removeQuarantine(d)}
+      else d.state='interrupted'
+      this.alert(profileId,false,true)
     })
-    this.alert(profileId, true)
+    try {
+      const folder=this.destination(profileId)
+      if(program) {
+        const quarantine=checkedQuarantineFolder(profileId,id,true)!
+        d.pathName=join(quarantine,name);item.setSavePath(d.pathName)
+      } else if(p?.downloadAsk) item.setSaveDialogOptions({defaultPath:join(folder,name)})
+      else {mkdirSync(folder,{recursive:true});d.pathName=freePath(folder,name);item.setSavePath(d.pathName)}
+    } catch {d.state='interrupted';try{item.cancel()}catch{}}
+    this.alert(profileId,true)
   }
-
-  private speed(d: Download): void {
-    const now = Date.now(), pp = this.last.get(d.id)
-    if (pp && now - pp.t >= 400) { const v = ((d.received - pp.byte) / (now - pp.t)) * 1000; d.speed = d.speed ? d.speed * 0.6 + v * 0.4 : v; this.last.set(d.id, { t: now, byte: d.received }) }
-    else if (!pp) this.last.set(d.id, { t: now, byte: d.received })
+  private speed(d:Download):void {
+    const k=this.itemKey(d.profileId,d.id),now=Date.now(),prev=this.last.get(k)
+    if(prev&&now-prev.t>=400){const v=((d.received-prev.byte)/(now-prev.t))*1000;d.speed=d.speed?d.speed*.6+v*.4:v;this.last.set(k,{t:now,byte:d.received})}
+    else if(!prev)this.last.set(k,{t:now,byte:d.received})
   }
-  // There are dozens of updated events a second: we send the panels no more than ~5 times a second (at once on appearance, completion and state change)
-  private alert(profileNumber: number, newOne: boolean, immediately = false): void {
-    if (newOne || immediately) { clearTimeout(this.timer); this.timer = undefined; this.markDirty(profileNumber); this.onChange?.(profileNumber, newOne); return }
-    if (this.timer) return
-    this.timer = setTimeout(() => { this.timer = undefined; this.onChange?.(profileNumber, false) }, 200)
-  }
-  private removeQuarantine(d: Download): void { try { rmSync(dirname(d.pathName), { recursive: true, force: true }) } catch { /* already gone */ } }
-
-  // "Sign out": everything downloading goes on pause (can be resumed after sign-in); we cancel nothing, the user does not lose what they started
-  pauseAll(): void {
-    for (const [id, item] of this.items) {
-      try { if (!item.isPaused() && item.getState() === 'progressing') item.pause() } catch { /* already finished */ }
-      for (const list of this.lists.values()) { const d = list.find((x) => x.id === id); if (d && d.state === 'running') d.state = 'paused' }
+  private alert(profile:number,newOne:boolean,immediately=false):void{
+    if(!this.active(profile))return
+    if(newOne||immediately){
+      clearTimeout(this.timers.get(profile));this.timers.delete(profile);this.markDirty(profile);this.onChange?.(profile,newOne);return
     }
-    for (const pp of this.lists.keys()) this.onChange?.(pp, false)
+    if(this.timers.has(profile))return
+    this.timers.set(profile,setTimeout(()=>{this.timers.delete(profile);if(this.active(profile))this.onChange?.(profile,false)},200))
   }
-
-  // An action on a profile download (the panel checks that the id belongs to the active profile of its window)
-  async action(profileNumber: number, a: DownloadAction, win?: Electron.BaseWindow): Promise<void> {
-    if (a.type === 'close') return
-    if (a.type === 'cleanupOnExit') { this.setClearOnExit(profileNumber, a.value === true); this.alert(profileNumber, false, true); return }
-    const list = this.list(profileNumber)
-    // "Clear list" applies TO THE WHOLE LIST, not to one download: the page sends it with id 0. Before, this
-    // case never reached the switch: below there was a search for the download by id and an exit if absent. The button silently did nothing
-    // (the owner's complaint 2026-11-27). Running, paused and awaiting-confirmation ones are not touched: "clear list"
-    // means remove entries, not cancel a download.
-    if (a.type === 'clear') {
-      this.lists.set(profileNumber, list.filter((x) => x.state === 'running' || x.state === 'paused' || x.state === 'confirm'))
-      this.alert(profileNumber, false, true)
+  private removeQuarantine(d:Download):void {removeQuarantineFolder(d.profileId,d.id)}
+  pauseAll():void{
+    for(const owned of this.items.values()){
+      try{if(!owned.item.isPaused()&&owned.item.getState()==='progressing')owned.item.pause()}catch{}
+      if(owned.record.state==='running')owned.record.state='paused'
+    }
+    for(const id of this.lists.keys())this.alert(id,false,true)
+  }
+  async action(profileNumber:number,a:DownloadAction,win?:Electron.BaseWindow):Promise<void>{
+    if(!this.active(profileNumber)||a.type==='close')return
+    if(a.type==='cleanupOnExit'){await this.setClearOnExit(profileNumber,a.value===true);this.alert(profileNumber,false,true);return}
+    const list=this.list(profileNumber)
+    if(a.type==='clear'){
+      this.lists.set(profileNumber,list.filter(x=>x.state==='running'||x.state==='paused'||x.state==='confirm'))
+      // Clear is a privacy action: persist immediately rather than just debounce.
+      if(!this.profiles.find(profileNumber)?.oneTime && !await this.save(profileNumber))this.warn()
+      this.alert(profileNumber,false,true);return
+    }
+    const d=list.find(x=>x.id===a.id&&x.profileId===profileNumber)
+    if(!d)return
+    const owned=this.items.get(this.itemKey(profileNumber,d.id))
+    const item=owned?.record===d?owned.item:undefined
+    if(!this.access()&&(a.type==='resume'||a.type==='again'))return
+    switch(a.type){
+      case 'paused':if(item&&d.state==='running'){item.pause();d.state='paused'}break
+      case 'resume':if(item&&item.canResume()){item.resume();d.state='running'}break
+      case 'cancel':if(item)item.cancel();else if(d.state==='confirm'){d.state='cancelled';this.removeQuarantine(d)}break
+      case 'open':if(d.finished&&d.state==='done'&&d.pathName&&isAbsolute(d.pathName)&&existsSync(d.pathName))void shell.openPath(d.pathName);break
+      case 'show':if(d.pathName&&isAbsolute(d.pathName)&&existsSync(d.pathName))shell.showItemInFolder(d.pathName);break
+      case 'again':{
+        const ses=this.sessions.get(profileNumber),url=retryUrl(d.url)
+        if(ses&&url){this.lists.set(profileNumber,list.filter(x=>x.id!==d.id));ses.downloadURL(url)}
+        break
+      }
+      case 'confirm':await this.confirm(profileNumber,d,item,win);break
+    }
+    this.alert(profileNumber,false,true)
+  }
+  private async confirm(profile:number,d:Download,item:DownloadItem|undefined,win?:Electron.BaseWindow):Promise<void>{
+    if(d.state!=='confirm'||!this.recordActive(d))return
+    if(!d.finished){
+      if(!item)return
+      d.state='running'
+      item.once('done',()=>{if(d.finished&&this.recordActive(d)){d.state='confirm';void this.moveNow(profile,d).then(()=>this.alert(profile,false,true))}})
       return
     }
-    const d = list.find((x) => x.id === a.id)
-    if (!d) return
-    const item = this.items.get(d.id)
-    if (!this.access() && (a.type === 'resume' || a.type === 'again')) return
-    switch (a.type) {
-      case 'paused': if (item && d.state === 'running') { item.pause(); d.state = 'paused' } break
-      case 'resume': if (item && item.canResume()) { item.resume(); d.state = 'running' } break
-      case 'cancel': if (item) item.cancel(); else if (d.state === 'confirm') { d.state = 'cancelled'; this.removeQuarantine(d) } break
-      // "Show in folder" is the only thing we do with a finished file. We neither open nor run it.
-      // "Open": the system opens the file with the default program. Only a FINISHED file from the profile folder: an incomplete one
-      // and one sitting in quarantine (programs await confirmation) is not opened this way, the warning cannot be bypassed.
-      case 'open': if (d.finished && d.state === 'done' && d.pathName && existsSync(d.pathName)) void shell.openPath(d.pathName); break
-      case 'show': if (d.pathName && existsSync(d.pathName)) shell.showItemInFolder(d.pathName); break
-      case 'again': { const ses = this.sessions.get(profileNumber); if (ses && /^https?:\/\//i.test(d.url)) { this.lists.set(profileNumber, list.filter((x) => x.id !== d.id)); ses.downloadURL(d.url) } break }
-      case 'confirm': await this.confirm(profileNumber, d, item, win); break
-    }
-    this.alert(profileNumber, false, true)
+    await this.moveNow(profile,d,win)
   }
-
-  // The user read the warning and agreed: move from quarantine to the profile folder (or where the dialog says in "ask" mode)
-  private async confirm(profileNumber: number, d: Download, item: DownloadItem | undefined, win?: Electron.BaseWindow): Promise<void> {
-    if (d.state !== 'confirm') return
-    if (!d.finished) { d.state = 'running'; this.waitAndMove(profileNumber, d, item); return } // when it finishes downloading we will move it
-    await this.moveNow(profileNumber, d, win)
-  }
-  private waitAndMove(profileNumber: number, d: Download, item: DownloadItem | undefined): void {
-    item?.once('done', () => {
-      // finished downloading: until the file lies in the profile folder it "awaits confirmation" (changed their mind in the dialog: the warning stays)
-      if (d.finished) { d.state = 'confirm'; void this.moveNow(profileNumber, d).then(() => this.alert(profileNumber, false, true)) }
-    })
-  }
-  private async moveNow(profileNumber: number, d: Download, win?: Electron.BaseWindow): Promise<void> {
-    const p = this.profiles.find(profileNumber)
-    let target: string | undefined
+  private async moveNow(profile:number,d:Download,win?:Electron.BaseWindow):Promise<void>{
     try {
-      if (p?.downloadAsk) {
-        const opts = { defaultPath: join(this.profileFolder(profileNumber), d.nameText) }
-        const rr = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-        if (rr.canceled || !rr.filePath) return // changed their mind: the file stays in quarantine, the warning stays in the list
-        target = rr.filePath
-      } else { const folder = this.profileFolder(profileNumber); mkdirSync(folder, { recursive: true }); target = freePath(folder, d.nameText) }
-      mkdirSync(dirname(target), { recursive: true })
-      moveFile(d.pathName, target)
-      this.removeQuarantine({ ...d, pathName: d.pathName })
-      d.pathName = target; d.state = 'done'; d.finished = true
-    } catch (e) {
-      // No disk space or the path is unavailable: the file stays in quarantine, and in the list it is NOT "done" but "interrupted":
-      // the user sees the failure and can download again. The list has no separate field for the reason text, so the reason goes to the log.
-      console.error('[downloads] failed to move out of quarantine:', e instanceof Error ? e.message : e)
-      d.state = 'interrupted'; d.finished = false
-    }
+      if(!this.recordActive(d))return
+      const p=this.profiles.find(profile),folder=this.destination(profile)
+      let target:string,overwrite=false
+      if(p?.downloadAsk){
+        const opts={defaultPath:join(folder,d.nameText)}
+        const rr=win?await dialog.showSaveDialog(win,opts):await dialog.showSaveDialog(opts)
+        if(rr.canceled||!rr.filePath||!this.recordActive(d))return
+        target=rr.filePath;overwrite=true // the native dialog is the explicit choice
+      }else{mkdirSync(folder,{recursive:true});target=freePath(folder,d.nameText)}
+      if(!this.recordActive(d))return
+      const quarantine=checkedQuarantineFolder(profile,d.id)
+      if(!quarantine||resolve(d.pathName)!==resolve(join(quarantine,d.nameText))||lstatSync(d.pathName).isSymbolicLink()||dirname(realpathSync(d.pathName))!==quarantine)throw new Error('Invalid quarantined file')
+      mkdirSync(dirname(target),{recursive:true})
+      // Never replace a file in the default folder just because it appeared
+      // between choosing the free name and saving.
+      copyFileSync(d.pathName,target,overwrite?0:constants.COPYFILE_EXCL)
+      try{unlinkSync(d.pathName)}catch{/* startup cleanup retries only the owned quarantine */}
+      this.removeQuarantine(d)
+      d.pathName=target;d.state='done';d.finished=true
+    }catch{console.error('[downloads] failed to move from quarantine');d.state='interrupted';d.finished=false}
   }
 
-  // The profile was deleted: its list and quarantine are not needed
-  forgetProfile(id: number): void {
-    for (const d of this.lists.get(id) ?? []) { const it = this.items.get(d.id); try { it?.cancel() } catch { /* already finished */ } this.items.delete(d.id) }
-    this.lists.delete(id); this.attached.delete(id); this.sessions.delete(id); this.cleaning.delete(id); this.dirty.delete(id)
-    try { rmSync(profileDataFolder(id), { recursive: true, force: true }) } catch { /* the profile data is already gone */ } // the list and quarantine leave together with the profile
+  // Retire ownership first; event callbacks and queued writes must not recreate
+  // a profile directory after deletion. Then wait for any active write.
+  async forgetProfile(id:number):Promise<boolean>{
+    this.retired.add(id)
+    const ses=this.sessions.get(id),listener=this.listeners.get(id)
+    if(ses&&listener)try{ses.removeListener('will-download',listener)}catch{}
+    this.sessions.delete(id);this.listeners.delete(id)
+    for(const [k,v] of this.items)if(v.profile===id){
+      this.items.delete(k);this.last.delete(k)
+      try{v.item.cancel()}catch{}
+    }
+    clearTimeout(this.timers.get(id));this.timers.delete(id)
+    this.lists.delete(id);this.cleaning.delete(id);this.dirty.delete(id);this.unreadable.delete(id)
+    await this.enqueue(async()=>{})
+    return removeProfileDataFolder(id)
   }
 }

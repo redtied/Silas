@@ -1,4 +1,4 @@
-﻿// The wallet provider for the page (EIP-1193 + EIP-6963). Goes into the page's MAIN world as a string, so it must
+// The wallet provider for the page (EIP-1193 + EIP-6963). Goes into the page's MAIN world as a string, so it must
 // be self-contained: no imports, no outside variables, only arguments.
 //
 // WHY SO AND NOT AN EXTENSION. Wallet extensions do not work in Electron (proved on bare Electron, see
@@ -17,8 +17,21 @@ export function walletProvider(bridge: string, networkId: string, address: strin
   let currentNetwork = networkId
   let currentAddress = address
 
+  // Keep the helpers inside this provider: the function is serialized into the page world.
+  const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  const randomToken = (): string => hex(crypto.getRandomValues(new Uint8Array(16)))
+  const randomProviderId = (): string => {
+    // randomUUID is restricted to secure contexts; getRandomValues is also available on HTTP.
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    const id = hex(bytes)
+    return [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join('-')
+  }
+
   const ask = (method: string, par: unknown[]): Promise<unknown> => new Promise((done, miss) => {
-    const uid = 'r' + ++requestNumber + '-' + Math.random().toString(36).slice(2)
+    const uid = 'r' + ++requestNumber + '-' + randomToken()
     const reply = (e: Event): void => {
       window.removeEventListener(bridge + uid, reply as EventListener)
       let rr: { result?: unknown; error?: { code: number; message: string } } = {}
@@ -46,7 +59,7 @@ export function walletProvider(bridge: string, networkId: string, address: strin
       const par = Array.isArray(arg?.params) ? plainParams(arg.params) : []
       const result = await ask(method, par)
       if (method === 'eth_chainId' && typeof result === 'string') currentNetwork = result
-      if ((method === 'eth_requestAccounts' || method === 'eth_accounts') && Array.isArray(result) && result[0]) currentAddress = String(result[0])
+      if ((method === 'eth_requestAccounts' || method === 'eth_accounts') && Array.isArray(result)) currentAddress = result[0] ? String(result[0]) : ''
       return result
     },
     on(event: string, cb: (dd: unknown) => void) { (listeners[event] ??= []).push(cb); return provider },
@@ -95,7 +108,7 @@ export function walletProvider(bridge: string, networkId: string, address: strin
   // EIP-6963: modern sites do not touch window.ethereum directly but listen for provider announcements and let
   // the user choose. Without this we are simply absent from the wallet list.
   const info = {
-    uuid: (crypto as unknown as { randomUUID?: () => string }).randomUUID?.() ?? 'silas-' + Math.random().toString(36).slice(2),
+    uuid: randomProviderId(),
     name: 'Silas Wallet',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwYjBiMTEiLz48dGV4dCB4PSIzMiIgeT0iNDQiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjM2IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZjJmMmY1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5TPC90ZXh0Pjwvc3ZnPg==',
     rdns: 'com.silas.browser',

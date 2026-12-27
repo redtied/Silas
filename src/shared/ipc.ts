@@ -1,4 +1,4 @@
-﻿import type { Theme, PageBackground, Surface } from './theme'
+import type { Theme, PageBackground, Surface } from './theme'
 import type { Look } from './look'
 // Contracts between main and the UI. If you change the exchange, change it here and not in the implementation.
 
@@ -7,7 +7,7 @@ export type FingerprintMode = 'privacy' | 'profiles'
 // The AI panel: the user signs in on the sites themselves, as in Chrome. No API keys: we do not front tokens.
 export type AiService = 'claude' | 'gpt' | 'agent' // agent is our agent on an API key (main/agent.ts), not a site
 // links are addresses found in the AI answer: the header shows them as buttons, opened only on the user's click
-export interface AiPanelState { service: AiService; widthPx: number; address: string; links2?: string[] }
+export interface AiPanelState { service: AiService; services?: AiService[]; widthPx: number; address: string; links2?: string[] }
 // The extension panel: which is shown, which others exist in this profile and whether they have a page of their own
 // The side panel on the right: the "Chat" and "Extensions" tabs (main/side-panel.ts). The chat tab exists only with live Pro:
 // without it the tab strip is not drawn at all, and the panel looks like the former extension panel.
@@ -66,6 +66,8 @@ export interface Geo {
 // Manual fingerprint edits. A field not set = taken from the profile seed. They work only in "Anti-detect" mode.
 export interface FingerprintSettings {
   languages?: string[]
+  systemLanguage?: boolean
+  systemHardware?: boolean
   cores?: number
   memory?: number
   screen?: { width: number; height: number }
@@ -142,6 +144,8 @@ export interface Profile {
   // One-time profile: on app exit (or on "close one-time") it is deleted entirely: profile, partition,
   // secrets, history. Needed for one visit to a site after which nothing must remain.
   oneTime?: boolean
+  strictIsolation?: boolean // optional same-origin resource boundary (Privacy only)
+  blockSharedWorker?: boolean // optional native denial in Privacy, also enforced by strict isolation
   withoutHistory?: boolean // keep no history in this profile (the main switch is the shared "history" setting)
   // Extensions disabled in exactly THIS profile (paths). An extension is installed on the browser, but not every profile needs a wallet:
   // an extra extension both eats memory and sees everything happening in the profile. No field means all are on.
@@ -174,8 +178,10 @@ export interface BackupSettings { auto: boolean; keep: number; folder?: string; 
 export type SearchEngine = 'google' | 'duckduckgo' | 'startpage'
 // Global browser settings (settings.json in userData), not tied to a profile.
 export interface SilasSettings {
+  features?: import('./features').FeatureSettings
   slowDownBackground: boolean // the start page logo field: slower and rarer frames (laptop, battery)
-  pageTheme?: 'light' | 'dark' | 'system' // the colour scheme websites see: light for everybody (default, no theme-refresh loops on YouTube), dark, or the system's; applied at once
+  pageTheme?: 'light' | 'dark' | 'system' // the colour scheme websites see: light, dark, or system; applied natively
+  pageThemeOverride?: boolean // legacy setting removed on load
   searchEngine: SearchEngine // search from the address bar; addresses are in shared/search.ts
   newProfile: NewProfileDefaults // shared values: they change only FUTURE profiles
   sleep: SleepSettings
@@ -268,7 +274,7 @@ export interface FingerprintValues {
   gpu: string
   timezone: string // effective zone: by hand / by proxy / system
   timezoneSource: 'manual' | 'by proxy' | 'system'
-  languagesSource: 'manual' | 'by proxy' | 'from seed' // where the language list came from
+  languagesSource: 'manual' | 'by proxy' | 'from seed' | 'system' // where the language list came from
   summary: ConsistencySummary
 }
 
@@ -299,11 +305,25 @@ export interface ProxyLibEntry {
   profiles: number // how many profiles use it
 }
 
+export type DirectDiagnostic = 'ip-only' | 'with-dnsbl'
+export type ProfileDiagnosticInput =
+  | { intent: 'saved-profile'; profileId: number; expectedProxy: Proxy | null; direct?: 'ip-only' }
+  | { intent: 'draft'; profileId: number; expectedProxy: Proxy | null; proxy: Proxy | null; pass?: string; direct?: DirectDiagnostic }
+export type ProxyCheckInput = { all: true } | { libraryId: number } | ProfileDiagnosticInput
+
+/** Display-only report, intentionally distinct from the profile's legacy Geo settings. */
+export interface ExitDiagnostic {
+  ip: string
+  ms: number
+  at: number
+  location?: { countryCode: string; country: string; source: 'DB-IP Lite'; release: string }
+  dnsbl?: { lists: string[]; queried: number; answered: number }
+}
 export interface CheckResult {
   ok: boolean
-  geo?: Geo
-  /** Address reputation (main/proxycheck.ts): blacklists + signs "data center / known proxy / mobile". Only for showing to the user, not written to the profile. */
-  reputation?: { verdict: 'clean' | 'warn' | 'bad'; reasons: string[]; lists: string[]; hosting: boolean; proxy: boolean; mobile: boolean; isp: string }
+  /** A service's TLS-authenticated response is not proof of every browser request's route. */
+  verified?: false
+  diagnostic?: ExitDiagnostic
   error?: string
 }
 
@@ -315,6 +335,7 @@ export interface BlockingSite {
 }
 
 export interface TabsState {
+  features?: import('./features').FeatureSettings
   tabs: Tab[] // only tabs of the active profile
   activeId: number | null
   profiles: Profile[]
@@ -322,7 +343,8 @@ export interface TabsState {
   avatarsUrl: string // file:// of the directory with profile pictures, with a slash at the end
   site: BlockingSite | null
   live?: number // how many profiles are live now (with open tabs)
-  pageTheme?: 'light' | 'dark' | 'system' // the colour scheme websites see now (the header sun/moon button)
+  pageTheme?: 'light' | 'dark' // effective native appearance (including system mode)
+  workerRestartRequired?: boolean // saved SharedWorker setting differs from active Blink preference
   windowProfiles?: number[] // profiles open in other windows
   downloads?: { total: number; going: number; waitingList: number; newOnes?: boolean } // downloads of the active profile: a header button
   zoom?: number // zoom of the active page, % (the header shows an icon when not 100)
@@ -404,6 +426,7 @@ export const CH = {
   tabReorder: 'tab:reorder', // header -> main: tab id is now at index (in the active profile's tab order)
   tabMoveOut: 'tab:detach', // header -> main: a tab was pulled out of the strip: open it in its own window (the same profile, the same cookies)
   pinReply: 'pin:answer', // header -> main: the answer to the plate "the site is pinned to another profile"
+  privacyStrictState: 'privacy:strict-state', // preload only: read actual profile session policy
   permissionsState: 'perm:state', // page preload (sync) -> main: what is actually allowed to this origin in this profile
   permissionReply: 'perm:answer', // header -> main: the answer to a site permission question
   layerLeave2: 'layer:leave', // main -> layer: play the exit
@@ -415,6 +438,7 @@ export const CH = {
   plateSize: 'plate:size', // plate -> main: how much space the text took (the layer shrinks exactly to it)
   toggleDownloads: 'dl:toggle', // header -> main: open/close the panel
   folderInfo: 'profile:pick-folder', // profile page -> main: choose a downloads folder (only main knows the path)
+  errorExternal: 'err:external-http', // trusted empty HTTP error page, main confirms and owns the URL
   errorRefresh: 'err:reload', // error page -> main: load the original address again
   proxyErrorMsg: 'err:proxy', // error page -> main: open the profile proxy check
   errorException: 'err:cert-allow', // error page -> main: the second confirmation is passed, an exception for the host (main takes the address, not the page)
@@ -552,6 +576,7 @@ export const CH = {
   closeInfo: 'set:close',
   startPageInfo: 'set:open-start',
   stateInfo: 'set:state',
+  settingsStateSubscribed: 'set:subscribed', // trusted overlay -> main: recipient has installed its state listener
   closeRequestInfo: 'set:close-request',
   startSettings: 'start:settings',
   startSettingsSet: 'start:settings-set',
@@ -629,7 +654,7 @@ export interface StartApi {
   // Bulk operations on selected rows. The proxy is a reference to a library entry (0 means remove)
   managerSleepBatchCall(ids: number[]): Promise<number>
   // External IP check of the selected ones: the comparison (linking) is done by the page
-  managerCheckIpCall(ids: number[]): Promise<Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean }>>
+  managerCheckIpCall(ids: number[], directIds: number[]): Promise<Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean; verified?: boolean }>>
   managerGroupBatchCall(ids: number[], group: string): Promise<number>
   managerProxyBatchCall(ids: number[], libraryId: number): Promise<{ howMany: number; liveCount: number }>
   managerDeleteBatchCall(ids: number[]): Promise<{ deleted: number; skipped: number }>
@@ -678,7 +703,7 @@ export interface StartApi {
   onExtPanelState(cb: (ss: ExtensionPanelState) => void): void
   // Profile passwords: the list WITHOUT passwords; main puts the password on the clipboard itself, it does not go to the page
   // The shared vault: all passwords of all profiles (WITHOUT passwords) and personal data for autofill
-  passwordsAllCall(): Promise<Array<{ profile: number; profileName: string; host: string; login: string; updated: number }>>
+  passwordsAllCall(): Promise<Array<{ profile: number; profileName: string; host: string; login: string; updated: number; originBound: boolean }>>
   personalCall(): Promise<Array<{ id: string; kind: string; value: string; label: string; profile?: number }>>
   personalAddCall(kind: string, value: string, label: string, profile: number): Promise<{ ok?: true; error?: string }>
   personalRemoveCall(id: string): Promise<void>
@@ -686,7 +711,7 @@ export interface StartApi {
   onAutofill(cb: (items: Array<{ id: string; text: string; under: string; mark: string }>) => void): void
   autofillChoiceCall(id: string): void
   autofillOverCall(above: boolean): void
-  passwords(profileNumber: number): Promise<Array<{ host: string; login: string; updated: number }>>
+  passwords(profileNumber: number): Promise<Array<{ host: string; login: string; updated: number; originBound: boolean }>>
   passwordRemoveCall(profileNumber: number, host: string, login: string): Promise<void>
   passwordCopyCall(profileNumber: number, host: string, login: string): Promise<boolean>
   // Chrome extensions: taken as an unpacked folder (Electron cannot do .crx), loaded into every profile
@@ -708,7 +733,7 @@ export interface StartApi {
   openCheck(): void // "what you give out" opens as a tab in the active profile
   // Importing profiles from another anti-detect browser: choose a file and look at the parse, then create the chosen ones
   importPickCall(): Promise<{ error?: string; source?: string; pathName?: string; errors?: string[]; profiles?: Array<{ name: string; proxy?: { type: string; host: string; port: number; login?: string }; hasPassword: boolean; cookies: number; understood: string[]; notUnderstood: string[]; notPortable: string[] }> }>
-  portable(): Promise<{ enabled: boolean; label: string; refusal: string }>
+  portable(): Promise<{ enabled: boolean; label: string; refusal: string; windowsBuild: boolean }>
   // The previous session: restore ONLY by this button, the browser itself does not bring up windows
   // Updates: "enabled" is false also when the update address is not set in the build
   update(forced?: boolean): Promise<{ isEnabled: boolean; version: string; has: { version: string; address: string; notes: string } | null } | null>
@@ -808,12 +833,13 @@ export interface StartApi {
   proxyListCall(): Promise<ProxyLibEntry[]>
   proxyImportCall(text: string): Promise<{ added: number; errors: string[] }>
   proxyDeleteCall(id: number, force?: boolean): Promise<{ ok: boolean; using: string[] }> // used by profiles: we do not delete without force, we name them
-  proxyCheckCall(pp: { libraryId?: number; all?: boolean; profileId?: number; proxy?: Proxy; pass?: string }): Promise<CheckResult | { results: Record<number, CheckResult> }>
+  proxyCheckCall(pp: ProxyCheckInput): Promise<CheckResult | { results: Record<number, CheckResult> }>
   exceptions(): Promise<string[]>
   removeException(domainName: string): Promise<void>
 }
 // The profile menu: what we show and what can be chosen.
 export interface MenuState {
+  features?: import('./features').FeatureSettings
   profiles: Profile[]
   activeId: number
   avatarsUrl: string
@@ -846,9 +872,10 @@ export interface FindApi { onState(cb: (s: SearchState) => void): void; event(e:
 // Downloads. "program" is an executable: a warning before saving, the file lies in quarantine (userData) until the user confirms
 export type DownloadState = 'running' | 'paused' | 'confirm' | 'done' | 'cancelled' | 'interrupted'
 export interface Download { id: number; profileId: number; nameText: string; url: string; pathName: string; size: number; received: number; speed: number; state: DownloadState; program: boolean; finished: boolean }
-export interface DownloadsState { list: Download[]; folder: string; cleaning: boolean } // clear is "clear the list on exit" (a profile field)
+export interface DownloadScope { profileId: number; generation: number }
+export interface DownloadsState extends DownloadScope { list: Download[]; folder: string; cleaning: boolean } // clear is "clear the list on exit" (a profile field)
 export type DownloadAction = { type: 'paused' | 'resume' | 'cancel' | 'show' | 'open' | 'confirm' | 'again' | 'clear'; id: number } | { type: 'close' } | { type: 'cleanupOnExit'; value: boolean }
-export interface DownloadsApi { onState(cb: (s: DownloadsState) => void): void; action(a: DownloadAction): void }
+export interface DownloadsApi { onState(cb: (s: DownloadsState) => void): void; action(a: DownloadAction, scope: DownloadScope): void }
 // The address of the link under the cursor, already parsed in main: the host (punycode) is shown whole, the page truncates the path itself
 export interface PlateText { scheme: string; hostName: string; pathName: string; loginName: boolean; raw: string }
 export interface Toast { text: string; profileNumber?: number; question?: number; pinned?: { url: string; profileNumber: number }; password?: { id: number; host: string; login: string; refresh: boolean }; passwordChoice?: { id: number; host: string; logins: string[] }

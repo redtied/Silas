@@ -13,7 +13,15 @@ function block(header2, desc, ...children) {
 function line(nameText, hintText, ...controlsEl) {
   const s = makeEl('div', 'row'), ll = makeEl('div', 'left')
   ll.append(makeEl('div', 'nm', nameText)); if (hintText) ll.append(makeEl('div', 'pod', hintText))
-  s.append(ll, ...controlsEl.flat().filter(Boolean))
+  const controls = controlsEl.flat().filter(Boolean)
+  // The text is visible beside these controls, but a screen reader needs the name too.
+  // Only label an unambiguous single field or switch; multi-control rows have individual captions.
+  if (typeof nameText === 'string' && nameText.trim() && controls.length === 1) {
+    const control = controls[0]
+    const target = control.matches?.('.toggle, input, select, textarea') ? control : control.matches?.('.dd') ? control.querySelector('.choice') : null
+    if (target && !target.hasAttribute('aria-label') && !target.hasAttribute('aria-labelledby')) target.setAttribute('aria-label', nameText)
+  }
+  s.append(ll, ...controls)
   return s
 }
 function field(value, on2, { widthPx = 240, type = 'text', placeholder = '', max } = {}) {
@@ -29,6 +37,7 @@ function button(text, on2, cls = '') { const b = makeEl('button', 'button ' + cl
 
 // ---- section icons
 const PATHS = {
+  features: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
   account: 'M12 11.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8zM5 20c.7-3.6 3.5-5.4 7-5.4s6.3 1.8 7 5.4',
   fingerprint: 'M12 4a6 6 0 0 0-6 6v3M12 4a6 6 0 0 1 6 6v6M9 10a3 3 0 0 1 6 0v8M12 10v9M6 17v2',
   set: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c2.2 2.3 2.2 13.7 0 16M12 4c-2.2 2.3-2.2 13.7 0 16',

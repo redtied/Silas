@@ -1,0 +1,11 @@
+IP Geolocation by DB-IP (https://db-ip.com)
+Database: DB-IP IP to Country Lite, December 2026
+Source: https://db-ip.com/db/download/ip-to-country-lite
+Original download: https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License text: https://creativecommons.org/licenses/by/4.0/legalcode
+Data unmodified, decompressed from official archive. Approximate country-level estimates only; no city, ISP, timezone or reputation.
+raw bytes: 8412283
+SHA256: 83d74f5ddede7aa8a842e4025318f5428e06db969593a9210b92c80b17c09c1d
+SHA1 (published): 4b021e5c70e810a04ef3eee0eafe85b4b232dd9c
+MD5 (published): 7e1ded689363cdb717d68a6fa678accb

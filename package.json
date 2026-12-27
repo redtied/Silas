@@ -1,38 +1,73 @@
 {
   "name": "silas",
   "productName": "Silas",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "Silas: a private anti-detect browser",
-  "author": { "name": "Silas", "email": "noreply@users.noreply.github.com" },
-  "homepage": "https://github.com/redtied/Silas",
+  "author": {
+    "name": "Silas",
+    "email": "noreply@users.noreply.github.com"
+  },
+  "homepage": "https://redtied.github.io/Silas/",
   "license": "MIT",
   "main": "dist/main/index.js",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "node scripts/build.mjs && electron .",
+    "start": "node scripts/build.mjs && node scripts/start-encrypted.mjs",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && node scripts/check-languages.mjs && node scripts/check-pages.mjs",
     "images": "electron scripts/icon.js && electron scripts/dmg-art.js",
-    "dist:win": "npm run build && electron-builder --win --dir --publish never",
+    "dist:win": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --win --dir --x64 --publish never && node scripts/check-packaged-content.mjs release/win-unpacked dist vendor && powershell -NoProfile -File installer/build-setup.ps1",
+    "dist:win:dir": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --win --dir --x64 --publish never && node scripts/check-packaged-content.mjs release/win-unpacked dist vendor",
     "vendor": "node scripts/vendor-wireproxy.mjs",
     "test": "node scripts/test.mjs",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never"
+    "check:privacy": "node scripts/check-privacy-runtime.mjs",
+    "check:cookie-encryption": "node scripts/check-cookie-encryption.mjs",
+    "check:theme": "npm run build && node scripts/page-theme-check.mjs",
+    "check:http-errors": "npm run build && node scripts/http-error-check.mjs",
+    "check:worker-privacy": "npm run build && node scripts/worker-privacy-actual.mjs",
+    "check:performance": "node scripts/check-performance.mjs",
+    "check:window-runtime": "node scripts/check-window-lifetime-runtime.mjs",
+    "check:vpn": "node scripts/check-vpn-runtime.mjs",
+    "check:real-socks": "node scripts/real-socks-acceptance.mjs",
+    "dist:mac": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --mac --publish never",
+    "dist:linux": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --linux --x64 --publish never && node scripts/check-packaged-content.mjs release/linux-unpacked dist vendor && node scripts/appimage-update.mjs",
+    "check:functional": "node scripts/check-functional-runtime.mjs",
+    "check:migration": "node scripts/check-release-migration-runtime.mjs",
+    "check:settings-ui": "node scripts/check-settings-ui.mjs",
+    "check:navigation": "node scripts/check-renderer-navigation.mjs",
+    "check:source-build": "node scripts/check-source-build.mjs",
+    "check:package-content": "node scripts/check-packaged-content.mjs",
+    "check:public-stun": "node scripts/check-public-stun.mjs",
+    "check:portable-native": "node scripts/check-windows-portable.mjs",
+    "check:installed-native": "node scripts/check-windows-installed.mjs"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "electron": "^45.3.2",
+    "electron": "45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "svelte": "^5.57.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   },
+  "engines": {
+    "node": ">=24"
+  },
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+    "es-toolkit@>=1.26.0 <1.53.1": "1.53.1",
+    "semver@>=7.0.0 <7.8.6": "7.8.6",
+    "tar@>=7.0.0 <8.0.2": "8.0.2",
+    "minimatch@>=7.0.0 <11.0.10": "11.0.22"
+  },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "@noble/curves": "1.9.7",
     "@walletconnect/sign-client": "^2.26.1",
+    "mmdb-lib": "3.0.5",
     "qrcode-generator": "^2.0.4"
-  }
+  },
+  "desktopName": "silas.desktop"
 }
