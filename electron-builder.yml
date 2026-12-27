@@ -48,16 +48,12 @@ extraResources:
     to: vendor
     filter: ['wireproxy', 'wireproxy.exe', 'wireproxy-x64', 'wireproxy-arm64', 'wireproxy-LICENSE.txt']
 
-# Portable is produced by electron-builder; the branded Tauri setup uses the unpacked application.
+# Electron-builder stages the unpacked application for the branded Tauri setup.
 win:
   icon: build/icon.ico
   target:
-    - target: portable
+    - target: dir
       arch: [x64]
-
-
-portable:
-  artifactName: Silas-${version}-win-x64-portable.${ext}
 
 # macOS: DMG for Intel and Apple Silicon. The final app has an ad-hoc signature, not a Developer ID or notarization.
 # Install.txt explains per-app approval and verification if a download will not open.

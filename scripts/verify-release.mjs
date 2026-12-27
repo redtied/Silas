@@ -21,7 +21,7 @@ if (process.argv[2] === '--version-only') process.exit(0)
 const platform = process.argv[2] || (process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux')
 const dir = resolve(process.env.SILAS_RELEASE_DIR || 'release')
 const names = {
-  Windows: [`Silas-${version}-win-x64-setup.exe`, `Silas-${version}-win-x64-portable.exe`],
+  Windows: [`Silas-${version}-win-x64-setup.exe`],
   macOS: [`Silas-${version}-mac-arm64.dmg`, `Silas-${version}-mac-x64.dmg`],
   Linux: [`Silas-${version}-x86_64.AppImage`, `Silas-${version}-x86_64.AppImage.zsync`, `Silas-${version}-linux-amd64.deb`],
 }[platform]

@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && node scripts/check-languages.mjs && node scripts/check-pages.mjs",
     "images": "electron scripts/icon.js && electron scripts/dmg-art.js",
-    "dist:win": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --win portable --x64 --publish never && node scripts/check-packaged-content.mjs release/win-unpacked dist vendor && powershell -NoProfile -File installer/build-setup.ps1",
+    "dist:win": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --win --dir --x64 --publish never && node scripts/check-packaged-content.mjs release/win-unpacked dist vendor && powershell -NoProfile -File installer/build-setup.ps1",
     "dist:win:dir": "node scripts/vendor-wireproxy.mjs --verify-only && npm run build && electron-builder --win --dir --x64 --publish never && node scripts/check-packaged-content.mjs release/win-unpacked dist vendor",
     "vendor": "node scripts/vendor-wireproxy.mjs",
     "test": "node scripts/test.mjs",
@@ -39,7 +39,8 @@
     "check:source-build": "node scripts/check-source-build.mjs",
     "check:package-content": "node scripts/check-packaged-content.mjs",
     "check:public-stun": "node scripts/check-public-stun.mjs",
-    "check:portable-native": "node scripts/check-windows-portable.mjs"
+    "check:portable-native": "node scripts/check-windows-portable.mjs",
+    "check:installed-native": "node scripts/check-windows-installed.mjs"
   },
   "devDependencies": {
     "@electron/fuses": "1.8.0",

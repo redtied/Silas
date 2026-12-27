@@ -363,7 +363,7 @@ fn launch(exe: String) -> Result<(), String> {
 }
 
 /// Non-interactive check of the actual embedded release archive, without registry, shortcuts or real profiles.
-fn qa_self_test() -> Result<(), String> {
+fn qa_self_test(keep_fixture: bool) -> Result<Option<PathBuf>, String> {
     let scratch = safe_install::create_scratch(&std::env::temp_dir(), "stage")?;
     let result = (|| -> Result<(), String> {
         let root = scratch.join("app");
@@ -378,6 +378,8 @@ fn qa_self_test() -> Result<(), String> {
         if !root.join("Silas.exe").is_file() || !root.join("resources/app.asar").is_file() { return Err("Fresh installation failed".into()); }
         safe_install::clean_scratch(&stage1)?;
         safe_install::clean_scratch(&backup1)?;
+        // CI may keep only this disposable fresh installation for a real browser launch.
+        if keep_fixture { return Ok(()); }
         fs::write(root.join("unrelated-user-file.txt"), b"preserve").map_err(io_error)?;
         if safe_install::validate_install_folder(&root, None).is_ok() { return Err("Mixed-use folder accepted".into()); }
         safe_install::validate_install_folder(&root, Some(&root))?;
@@ -396,7 +398,8 @@ fn qa_self_test() -> Result<(), String> {
         Ok(())
     })();
     match result {
-        Ok(()) => safe_install::clean_scratch(&scratch),
+        Ok(()) if keep_fixture => Ok(Some(scratch)),
+        Ok(()) => { safe_install::clean_scratch(&scratch)?; Ok(None) },
         Err(e) => Err(format!("{e}; test directory kept at {}", scratch.display())),
     }
 }
@@ -404,14 +407,16 @@ fn qa_self_test() -> Result<(), String> {
 #[cfg(test)]
 #[test]
 fn embedded_payload_transaction_passes() {
-    qa_self_test().expect("embedded installer payload must stage, install, update and uninstall safely");
+    qa_self_test(false).expect("embedded installer payload must stage, install, update and uninstall safely");
 }
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-self-test")) {
-        let result = qa_self_test();
+        let keep_fixture = std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--keep-installed-fixture"))
+            && std::env::var("GITHUB_ACTIONS").ok().as_deref() == Some("true");
+        let result = qa_self_test(keep_fixture);
         let report = std::env::temp_dir().join(format!("silas-installer-qa-{}.json", std::process::id()));
-        let body = serde_json::json!({"version": VERSION, "success": result.is_ok(), "error": result.as_ref().err()});
+        let body = serde_json::json!({"version": VERSION, "success": result.is_ok(), "error": result.as_ref().err(), "fixture": result.as_ref().ok().and_then(|path| path.as_ref())});
         if let Ok(mut file) = fs::OpenOptions::new().create_new(true).write(true).open(report) {
             use std::io::Write;
             let _ = file.write_all(body.to_string().as_bytes());

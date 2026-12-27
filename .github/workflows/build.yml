@@ -84,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, script: 'dist:win', artifacts: "release/*-win-x64-setup.exe\nrelease/*-win-x64-portable.exe" }
+          - { os: windows-latest, script: 'dist:win', artifacts: "release/*-win-x64-setup.exe" }
           - { os: macos-latest, script: 'dist:mac', artifacts: 'release/*.dmg' }
           - { os: ubuntu-latest, script: 'dist:linux', artifacts: "release/*.AppImage\nrelease/*.AppImage.zsync\nrelease/*.deb" }
     runs-on: ${{ matrix.os }}
@@ -129,7 +129,7 @@ jobs:
         shell: pwsh
         run: ./scripts/check-windows-setup.ps1
       - if: runner.os == 'Windows'
-        run: npm run check:portable-native
+        run: npm run check:installed-native
       - if: runner.os == 'Windows'
         run: npm run check:privacy
       - if: runner.os == 'Windows'

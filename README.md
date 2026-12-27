@@ -114,7 +114,7 @@ A **settings backup** includes your profile list, themes, layouts, avatars and p
 
 A **full backup** also includes cookies and site storage. Create it manually and protect it with a password. Keep that password and your Silas number separately. A full backup can contain active sessions.
 
-On Windows, the portable build stores browser data in `SilasData` beside its outer executable. In an unpacked build, the `silas-portable.txt` marker enables the same mode. If portable storage is unavailable, the browser refuses to start instead of writing profile data into the regular OS directory. Secrets protected by your Windows account may only open on the original machine.
+For older Windows portable builds, the browser stores data in `SilasData` beside its outer executable. In an unpacked build, the `silas-portable.txt` marker enables the same mode. If portable storage is unavailable, the browser refuses to start instead of writing profile data into the regular OS directory. Secrets protected by your Windows account may only open on the original machine.
 
 ### Search, languages and extensions
 
@@ -240,7 +240,7 @@ Use `npm run build` to compile the application without launching it. Optional co
 
 | Command | Output |
 | --- | --- |
-| `npm run dist:win` | Branded Windows x64 setup (Tauri) and portable executables in `release/` |
+| `npm run dist:win` | Branded Windows x64 setup (Tauri) in `release/` |
 | `npm run dist:win:dir` | Unpacked Windows application in `release/win-unpacked/` |
 | `npm run dist:mac` | macOS disk images |
 | `npm run dist:linux` | AppImage, .zsync sidecar and Debian package (Linux runner with `zsyncmake` and `readelf`) |
@@ -401,7 +401,7 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 **Полная копия** дополнительно включает cookies и хранилище сайтов. Она создаётся вручную и защищается паролем. Внутри могут оставаться активные сессии. Сохрани пароль от копии и номер Silas отдельно.
 
-Портативная сборка Windows хранит данные в папке `SilasData` рядом с внешним EXE. Для распакованной версии этот режим включается файлом `silas-portable.txt` рядом с программой. Если переносимое хранилище недоступно, браузер прекращает запуск, чтобы не записывать профили в обычную папку ОС. Для доступа к секретам, которые защищены учётной записью Windows, может понадобиться исходный компьютер.
+Ранее выпущенные портативные сборки Windows хранят данные в папке `SilasData` рядом с внешним EXE. Для распакованной версии этот режим включается файлом `silas-portable.txt` рядом с программой. Если переносимое хранилище недоступно, браузер прекращает запуск, чтобы не записывать профили в обычную папку ОС. Для доступа к секретам, которые защищены учётной записью Windows, может понадобиться исходный компьютер.
 
 ### Поиск, перевод и расширения
 
@@ -527,7 +527,7 @@ npm start
 
 | Команда | Результат |
 | --- | --- |
-| `npm run dist:win` | Фирменный установщик (Tauri) и portable для Windows x64 в `release/` |
+| `npm run dist:win` | Фирменный установщик (Tauri) для Windows x64 в `release/` |
 | `npm run dist:win:dir` | Распакованное приложение Windows в `release/win-unpacked/` |
 | `npm run dist:mac` | Образы DMG для macOS |
 | `npm run dist:linux` | AppImage, .zsync и DEB (на Linux с `zsyncmake` и `readelf`) |

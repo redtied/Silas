@@ -6,7 +6,7 @@
 - Prevent stale settings/profile responses from replacing the visible UI, label controls for assistive technology, and await history writes on ordinary shutdown.
 - Add isolated functional, settings UI and source-based previous-release migration checks.
 
-- Build the original branded Tauri setup and the Windows x64 portable package in CI; keep the existing setup design.
+- Ship only the original branded Tauri setup for Windows x64; keep the existing setup design. Back up existing portable data before moving to the installed version.
 - Stage Windows updates, reject unrelated installation folders and remove only owned program files on uninstall.
 - Use matching package and lock versions, and validate release tags and artifacts.
 - Prepare the static AppImage runtime, update metadata and .zsync sidecar.
