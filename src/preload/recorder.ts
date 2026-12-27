@@ -11,6 +11,19 @@ import type { IpcRenderer } from 'electron'
 
 interface Channels { ask: string; step: string; state: string }
 
+// CSS quoted-string escaping: backslash, quote and control characters must all be escaped.
+export function escapeCssString(value: string): string {
+  let result = ''
+  for (const ch of value) {
+    const code = ch.codePointAt(0)!
+    if (code === 0) result += '\uFFFD'
+    else if (ch === '"' || ch === '\\') result += '\\' + ch
+    else if (code < 0x20 || code === 0x7f) result += '\\' + code.toString(16) + ' '
+    else result += ch
+  }
+  return result
+}
+
 export function attachRecorder(ipc: IpcRenderer, kk: Channels): void {
   let running = false
   let last = Date.now()
@@ -18,14 +31,14 @@ export function attachRecorder(ipc: IpcRenderer, kk: Channels): void {
 
   const extraId = (id: string): boolean => /\d{4,}|[a-f0-9]{8,}|:r[0-9a-z]+:/i.test(id) // random tails: react-id, hashes, long numbers
   const scr = (ss: string): string => (window.CSS && CSS.escape ? CSS.escape(ss) : ss.replace(/[^\w-]/g, '\\$&'))
-  const one = (ss: string): boolean => { try { return document.querySelectorAll(ss).length === 1 } catch { return false } }
+  const one = (ss: string, expected: Element): boolean => { try { const matches = document.querySelectorAll(ss); return matches.length === 1 && matches[0] === expected } catch { return false } }
 
   function selector(ee: Element): string {
     const tag = ee.tagName.toLowerCase()
-    if (ee.id && !extraId(ee.id) && one('#' + scr(ee.id))) return '#' + scr(ee.id)
+    if (ee.id && !extraId(ee.id) && one('#' + scr(ee.id), ee)) return '#' + scr(ee.id)
     for (const aa of ['data-testid', 'data-test', 'data-qa', 'aria-label', 'name', 'placeholder', 'title', 'alt']) {
       const zz = ee.getAttribute(aa)
-      if (zz && zz.length < 60 && !extraId(zz)) { const ss = `${tag}[${aa}="${zz.replace(/"/g, '\\"')}"]`; if (one(ss)) return ss }
+      if (zz && zz.length < 60 && !extraId(zz)) { const ss = `${tag}[${aa}="${escapeCssString(zz)}"]`; if (one(ss, ee)) return ss }
     }
     // A path up the parents with the index among same-named siblings until the selector becomes unambiguous
     const parts: string[] = []
@@ -38,7 +51,7 @@ export function attachRecorder(ipc: IpcRenderer, kk: Channels): void {
       if (parentEl) { const sameName = Array.from(parentEl.children).filter((hh) => hh.tagName === tt!.tagName); if (sameName.length > 1) part += `:nth-of-type(${sameName.indexOf(tt) + 1})` }
       parts.unshift(part)
       const ss = parts.join(' > ')
-      if (one(ss)) return ss
+      if (one(ss, ee)) return ss
       tt = parentEl
     }
     return parts.join(' > ')

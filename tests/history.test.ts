@@ -17,7 +17,7 @@ async function fresh() {
   await h.load()
   return { dir, h, History }
 }
-const flush = async (h: { onExit(): void }) => { h.onExit(); await sleep(60) }
+const flush = async (h: { onExit(): Promise<void> }) => { await h.onExit() }
 
 test('visits are written to a per-profile file, and come back after a restart', async () => {
   const { dir, h, History } = await fresh()
@@ -68,7 +68,7 @@ test('the old single history.bin is migrated into per-profile files and kept as 
     writeFileSync(join(dir, 'history.bin'), Buffer.from('ENC1' + JSON.stringify(old)))
     const { openVault } = await import('../src/main/vault'); await openVault()
     const { History } = await import('../src/main/history')
-    const h = new History(); await h.load(); await sleep(80)
+    const h = new History(); await h.load(); await h.onExit()
     assert.equal(h.history(5)[0].url, 'https://old.example/')
     assert.equal(h.bookmarks(5)[0].url, 'https://bm.example/')
     assert.ok(existsSync(join(dir, 'history', '5.bin')))

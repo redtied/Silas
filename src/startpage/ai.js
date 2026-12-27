@@ -41,6 +41,7 @@ function draw() {
   sh.replaceChildren()
   const row = makeEl('div', 'p-choice')
   for (const [key, nameText] of SERVICES) {
+    if (S.services && !S.services.includes(key)) continue
     const b = makeEl('button', 'p-plate', nameText)
     b.type = 'button'
     b.setAttribute('aria-pressed', String(key === S.service))
@@ -50,8 +51,10 @@ function draw() {
   const rightSide = makeEl('div', 'p-right')
   rightSide.append(
     iconEl(ICONS.fromPageCall, tr('ai.fromPage'), () => { S.said = ''; bridge.aiFromPageCall() }),
-    iconEl(ICONS.agentSnapshotCall, tr('ai.agentSnap'), () => { S.said = ''; bridge.aiAgentSnapshotCall() }),
-    iconEl(ICONS.agentPerformCall, tr('ai.agentRun'), () => { S.said = ''; bridge.aiAgentPerformCall() }),
+    ...(!S.services || S.services.includes('agent') ? [
+      iconEl(ICONS.agentSnapshotCall, tr('ai.agentSnap'), () => { S.said = ''; bridge.aiAgentSnapshotCall() }),
+      iconEl(ICONS.agentPerformCall, tr('ai.agentRun'), () => { S.said = ''; bridge.aiAgentPerformCall() }),
+    ] : []),
     iconEl(ICONS.links2, tr('ai.links'), () => { S.said = ''; bridge.aiLinksCall() }),
     iconEl(ICONS.refresh, tr('ai.reload'), () => bridge.aiRefreshCall()),
     iconEl(ICONS.widthPx, tr('ai.width'), () => bridge.aiWiderCall()),
@@ -112,6 +115,7 @@ bridge.onAiState((ss) => {
   if (!ss) return
   S.service = ss.service === 'gpt' ? 'gpt' : ss.service === 'agent' ? 'agent' : 'claude'
   S.widthPx = ss.widthPx
+  S.services = Array.isArray(ss.services) ? ss.services : undefined
   S.address = ss.address || ''
   S.links2 = Array.isArray(ss.links2) ? ss.links2 : []
   draw()

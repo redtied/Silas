@@ -22,7 +22,7 @@ const SECTION_PASSWORDS = {
         const okFlag = await bridge.passwordCopyCall(zz.profile, zz.host, zz.login)
         status.style.color = okFlag ? '' : 'var(--danger)'; status.textContent = tr(okFlag ? 'pwd.copied' : 'pwd.copyFail')
       }, 'choice'), hh)
-      list.append(line(zz.host, (zz.login || tr('pwd.noLogin')) + ' · ' + zz.profileName, kk))
+      list.append(line(zz.host, (zz.login || tr('pwd.noLogin')) + ' · ' + zz.profileName + (zz.originBound ? '' : ' · ' + tr('pwd.legacyUnbound')), kk))
     }
     // --- personal data ---
     const pers = makeEl('div')

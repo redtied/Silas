@@ -1,16 +1,17 @@
 <script lang="ts">
-  import type { DownloadsApi, Download, DownloadsState } from '../shared/ipc'
+  import type { DownloadsApi, Download, DownloadsState, DownloadAction } from '../shared/ipc'
   import { HEADER_HEIGHT } from '../shared/tokens'
   import { tr } from '../shared/i18n'
 
   const api = (window as unknown as { silasDl: DownloadsApi }).silasDl
-  let s = $state<DownloadsState>({ list: [], folder: '', cleaning: false })
+  let s = $state<DownloadsState>({ profileId:0, generation:0, list: [], folder: '', cleaning: false })
   // A body in parentheses, with no returned value: `(x) => (s = x)` returned a Svelte reactive wrapper, which the contextBridge cannot
   // copy and threw "An object could not be cloned" on every state. Before this quietly spilled into the log, but the layer watchdog (main/layer.ts)
   // rightly considers such a page broken.
   api.onState((x) => { s = x })
 
-  const close = () => api.action({ type: 'close' })
+  const act = (a: DownloadAction) => api.action(a,{profileId:s.profileId,generation:s.generation})
+  const close = () => act({ type: 'close' })
   const sizeAsText = (bb: number) => (bb < 0 ? '—' : bb < 1024 ? `${bb} ${tr('dl.u.b')}` : bb < 1048576 ? `${(bb / 1024).toFixed(0)} ${tr('dl.u.kb')}` : bb < 1073741824 ? `${(bb / 1048576).toFixed(1)} ${tr('dl.u.mb')}` : `${(bb / 1073741824).toFixed(2)} ${tr('dl.u.gb')}`)
   const speedAsText = (bb: number) => (bb > 0 ? `${sizeAsText(bb)}/${tr('dl.u.s')}` : '')
   function remaining(d: Download): string {
@@ -42,7 +43,7 @@
 <div class="panel" style="top:{HEADER_HEIGHT}px" role="dialog" aria-label={tr('dl.title')}>
   <div class="head">
     <span class="heading">{tr('dl.title')}</span>
-    {#if has}<button class="link" type="button" onclick={() => api.action({ type: 'clear', id: 0 })}>{tr('dl.clear')}</button>{/if}
+    {#if has}<button class="link" type="button" onclick={() => act({ type: 'clear', id: 0 })}>{tr('dl.clear')}</button>{/if}
   </div>
   <div class="spisok js-strip">
     {#each s.list as d (d.id)}
@@ -50,10 +51,10 @@
         <div class="top">
           <span class="nm" title={d.nameText}>{d.nameText}</span>
           {#if running(d)}
-            {#if d.state === 'running'}<button class="kn" type="button" title={tr('dl.pause')} aria-label={tr('dl.pause')} onclick={() => api.action({ type: 'paused', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
-            {:else}<button class="kn" type="button" title={tr('dl.resume')} aria-label={tr('dl.resume')} onclick={() => api.action({ type: 'resume', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg></button>{/if}
+            {#if d.state === 'running'}<button class="kn" type="button" title={tr('dl.pause')} aria-label={tr('dl.pause')} onclick={() => act({ type: 'paused', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+            {:else}<button class="kn" type="button" title={tr('dl.resume')} aria-label={tr('dl.resume')} onclick={() => act({ type: 'resume', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg></button>{/if}
           {/if}
-          {#if running(d) || d.state === 'confirm'}<button class="kn" type="button" title={tr('dl.cancel')} aria-label={tr('dl.cancelAria')} onclick={() => api.action({ type: 'cancel', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>{/if}
+          {#if running(d) || d.state === 'confirm'}<button class="kn" type="button" title={tr('dl.cancel')} aria-label={tr('dl.cancelAria')} onclick={() => act({ type: 'cancel', id: d.id })}><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>{/if}
         </div>
         {#if running(d) || (d.state === 'confirm' && !d.finished)}
           <div class="strip-prog"><i style="width:{share(d)}%"></i></div>
@@ -63,21 +64,21 @@
           <div class="prev">
             <b>{tr('dl.exe.title', { ext: extension(d.nameText) })}</b> {tr('dl.exe.body')}
             <div class="row">
-              <button class="act" type="button" onclick={() => api.action({ type: 'confirm', id: d.id })}>{tr('dl.exe.save')}</button>
-              <button class="act ghost" type="button" onclick={() => api.action({ type: 'cancel', id: d.id })}>{tr('dl.exe.discard')}</button>
+              <button class="act" type="button" onclick={() => act({ type: 'confirm', id: d.id })}>{tr('dl.exe.save')}</button>
+              <button class="act ghost" type="button" onclick={() => act({ type: 'cancel', id: d.id })}>{tr('dl.exe.discard')}</button>
             </div>
           </div>
         {:else if d.state === 'done'}
-          <div class="row"><button class="link" type="button" onclick={() => api.action({ type: 'open', id: d.id })}>{tr('dl.open')}</button><button class="link" type="button" onclick={() => api.action({ type: 'show', id: d.id })}>{tr('dl.show')}</button></div>
-        {:else if d.state === 'interrupted'}
-          <div class="row"><button class="link" type="button" onclick={() => api.action({ type: 'again', id: d.id })}>{tr('dl.again')}</button></div>
+          <div class="row"><button class="link" type="button" onclick={() => act({ type: 'open', id: d.id })}>{tr('dl.open')}</button><button class="link" type="button" onclick={() => act({ type: 'show', id: d.id })}>{tr('dl.show')}</button></div>
+        {:else if d.state === 'interrupted' && d.url}
+          <div class="row"><button class="link" type="button" onclick={() => act({ type: 'again', id: d.id })}>{tr('dl.again')}</button></div>
         {/if}
       </div>
     {/each}
     {#if !s.list.length}<div class="empty">{tr('dl.empty')}</div>{/if}
   </div>
   <!-- "Clear the list on exit" is a profile field; later it will tie into the shared "clear on exit" -->
-  <button class="check" type="button" role="checkbox" aria-checked={s.cleaning} onclick={() => api.action({ type: 'cleanupOnExit', value: !s.cleaning })}>
+  <button class="check" type="button" role="checkbox" aria-checked={s.cleaning} onclick={() => act({ type: 'cleanupOnExit', value: !s.cleaning })}>
     <span class="kv"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="m5 12 5 5 9-10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     {tr('dl.clearOnExit')}
   </button>

@@ -80,3 +80,17 @@ export function cancelLeave(view: WebContentsView): void {
   // We send always, not only on cancel: the layer may have gone entirely while the exit class stayed on its page, and without a reset the next opening would be invisible
   if (!wc.isDestroyed()) wc.send(CH.layerEntry)
 }
+
+
+/** Closing a BaseWindow does not close its WebContentsViews. Cancel a pending
+ * leave timer (which could refocus the dead window) and release the owned view. */
+export function destroyWindowView(win: BaseWindow, view: WebContentsView | null): void {
+  if (!view) return
+  const wc = view.webContents
+  if (wc && !wc.isDestroyed()) {
+    const zz = leaving.get(wc.id)
+    if (zz) { clearTimeout(zz.timer); leaving.delete(wc.id) }
+  }
+  try { win.contentView.removeChildView(view) } catch { /* window already closed */ }
+  try { if (wc && !wc.isDestroyed()) wc.close({ waitForBeforeUnload: false }) } catch { /* already closed */ }
+}

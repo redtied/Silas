@@ -1,8 +1,10 @@
-﻿import { app, BaseWindow, ipcMain, Menu, dialog, session, webContents, type IpcMainEvent, type IpcMainInvokeEvent, nativeTheme, protocol, net } from 'electron'
-import { enablePortable, portableEnabled, markPath } from './portable'
-import { markForDeletion, eraseOneTime } from './one-time'
+import { isTrustedStartSender, isTrustedRendererSender, isTrustedStartURL, isTrustedRendererURL } from './internal-page'
+﻿import { app, BaseWindow, ipcMain, Menu, dialog, session, webContents, type IpcMainEvent, type IpcMainInvokeEvent, nativeTheme } from 'electron'
+import { enablePortable, portableRefusal } from './portable'
+import { markForDeletion, eraseOneTime, pendingDeletionIds, completeOneTime, pendingExplicitDeletions, completeExplicitDeletions, invalidDeletionMarkers } from './one-time'
 import { Pin } from './pin'
 import { Vpn } from './vpn'
+import { applyKnownProfileRtc, applyStrictNavigationGuard, strictProfileEnabled } from './proxy-routing'
 import { Update } from './updater'
 import { Scripts, executeScript } from './scripts'
 import { Recorder } from './recorder'
@@ -11,11 +13,12 @@ import { Chat } from './chat'
 import { Translation } from './translation'
 import { Devices } from './devices'
 import { Wallet } from './wallet'
+import { WalletStore } from './wallet-store'
 import { setLanguage, UI_LANGUAGE, isLanguage } from '../shared/i18n'
 import { tr } from '../shared/i18n'
 import { SessionObj } from './session-store'
-import { readFile, stat } from 'node:fs/promises'
-import { totalmem } from 'node:os'
+import { readBounded } from './read-bounded'
+import { configureProcessIsolation } from './process-isolation'
 import { appendFileSync } from 'node:fs'
 import { CH, type FingerprintMode } from '../shared/ipc'
 import { fingerprintOptions } from '../fingerprint'
@@ -23,6 +26,7 @@ import { Profiles } from './profiles'
 import { Settings, applyPageTheme } from './settings'
 import { Secrets } from './secrets'
 import { openVault } from './vault'
+import { cookieProtectionMarker, cookieStartupDecision, existingBrowserData, nativeCookieEncryption, reserveCookieProtection } from './cookie-protection'
 import { SilasAccount } from './silas-account'
 import { attachSilasAccount } from './bridge-silas'
 import { License } from './license'
@@ -32,14 +36,11 @@ import { Library } from './proxies'
 import { attachBridge } from './bridge'
 import { Windows, type SilasWindow } from './windows'
 import { rememberCertificate, NO_PROFILE } from './tabs'
-import { CertificateExceptions, hostForException } from './cert-exceptions'
-import { pathToFileURL } from 'node:url'
+import { CertificateExceptions, certificateDigest, hostForException } from './cert-exceptions'
 import { registerAsBrowser } from './default-browser'
-import { serveStubs } from '../blocker'
+import { localHtmlAddress, systemAddress } from './system-address'
 import { join } from 'node:path'
 
-// Only our error page may request a certificate exception
-const ERROR_PAGE_URL = pathToFileURL(join(__dirname, '../startpage/error.html')).href
 import { Sleep } from './sleep'
 import { SiteRules, hostFrom } from './site-rules'
 import { Extensions } from './extensions'
@@ -50,7 +51,6 @@ import { attachImport } from './bridge-import'
 import { attachPasswords } from './bridge-passwords'
 import { attachSearchTips } from './search-suggestions'
 import { Agent } from './agent'
-import { Warmup } from './warmup'
 import { Synchronizer } from './window-sync'
 import { Permissions, LABELS } from './permissions'
 import { Backups, applyDeferredRestore, applySecretsAndCookies } from './backup'
@@ -88,32 +88,39 @@ process.on('unhandledRejection', (reason) => {
 // Window = BaseWindow: inside is a separate view for the UI (header) and a view per tab. There can be several windows (windows.ts): each has its own
 // header, tabs and menu, while a profile lives strictly in one. IPC handlers are shared, so each finds "its" window by the sender.
 async function launch(): Promise<void> {
-  // Serves the Windows-font substitutes. Only plain file names of our own folder: no path can leave it.
-  // Every profile has its own session (a partition), and a protocol handler is per session: so it is set on each one as it is created.
-  const serveFonts = (s: Electron.Session): void => s.protocol.handle('silas-font', async (req) => {
-    const name = new URL(req.url).pathname.replace(/^\//, '')
-    if (!/^[a-z0-9-]+\.woff2$/.test(name)) return new Response('not found', { status: 404 })
-    try {
-      const res = await net.fetch(pathToFileURL(join(app.getAppPath(), 'assets', 'fonts', name)).toString())
-      return new Response(await res.arrayBuffer(), { headers: { 'content-type': 'font/woff2', 'access-control-allow-origin': '*', 'cache-control': 'max-age=86400' } })
-    } catch { return new Response('not found', { status: 404 }) }
-  })
-  serveFonts(session.defaultSession)
-  app.on('session-created', serveFonts)
-  serveStubs(session.defaultSession)
-  app.on('session-created', serveStubs)
+  const vaultReady = await openVault()
+  const data = app.getPath('sessionData')
+  const marker = cookieProtectionMarker(data)
+  const encrypted = await nativeCookieEncryption(app.getPath('exe'),process.platform)
+  const decision = cookieStartupDecision(app.isPackaged, encrypted, vaultReady, marker, existingBrowserData(data))
+  const ru=app.getLocale().toLowerCase().startsWith('ru')
+  if(decision==='block'){
+    dialog.showErrorBox('Silas',ru?'Невозможно безопасно открыть cookies: требуется сборка с системным шифрованием и доступное защищённое хранилище. Данные не открывались.':'Cannot safely open cookies: a build with native cookie encryption and available secure storage is required. Profile data was not opened.')
+    app.quit();return
+  }
+  if(decision==='confirm'){
+    const reply=await dialog.showMessageBox({type:'warning',title:'Silas',
+      message:ru?'Включить системное шифрование cookies для существующих профилей?':'Enable native cookie encryption for existing profiles?',
+      detail:ru?'Ранее сохранённые cookies будут шифроваться при перезаписи. Сделай резервную копию перед продолжением и не открывай эту папку в старых сборках без шифрования.':'Existing cookies are encrypted when rewritten. Back up your data before continuing, and do not open this data folder in older builds without cookie encryption.',
+      buttons:ru?['Отмена','Продолжить']:['Cancel','Continue'],defaultId:0,cancelId:0,noLink:true})
+    if(reply.response!==1){app.quit();return}
+  }
+  if(decision==='confirm'||decision==='mark'){
+    try{reserveCookieProtection(data)}catch{
+      dialog.showErrorBox('Silas',ru?'Не удалось сохранить защитную отметку. Профили не открывались.':'Could not save the cookie-encryption marker. Profile data was not opened.')
+      app.quit();return
+    }
+  }
+
   // We did not create Electron's default menu (File/Edit/View/Window) and do not want it. We remove it BEFORE creating the window.
   // Copy-paste in the address bar was checked after this (Windows: Ctrl+C/V/A live in Blink, not on menu roles).
   // Windows/Linux: no menu bar at all. macOS cannot work without a menu (Cmd+C/V/A/Q/H live there), so it gets only the application and edit menus:
   // no File menu, and a Window menu WITHOUT the standard close item (Cmd+W is closing a tab here): Cmd+M minimize, zoom, bring all to front.
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'front' }] }]) : null)
 
-  // Websites see ONE colour scheme: light, like most people (and a privacy browser should not leak the system theme). It also ends a loop found with YouTube: on a dark
-  // Windows YouTube draws its default light page, its script sees prefers-color-scheme: dark and reloads the page ("&themeRefresh=1"), over and over after a Google sign-in.
-  // Silas's own windows do not depend on this: they use their own theme colours.
-  nativeTheme.themeSource = 'light'
-  // Service workers and other default contexts take the app's default user agent, which names Silas and Electron (found on a Mac with CreepJS). The default is a plain Chrome string.
-  app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`
+  // Capture the system appearance before applying the saved website preference.
+  const systemDark = nativeTheme.shouldUseDarkColors
+  // Default contexts use the app's fallback UA. Use the same host platform as a Privacy profile.
 
   // Windows recognizes an installed app by this identifier; the installer writes the same one into shortcuts.
   // BUT it must not be set in development: there is no shortcut with this identifier in the system, Windows stops taking the icon
@@ -122,15 +129,29 @@ async function launch(): Promise<void> {
 
   // Restore from a backup prepared on the last run: carried over BEFORE anything read profiles and opened partitions
   applyDeferredRestore()
-  // Data of one-time profiles marked at the last exit: erased right here, before partitions are opened (one-time.ts)
-  eraseOneTime()
+  // A crash skips before-quit. Recover tickets and any legacy one-time flags
+  // before a partition is opened. Do not erase an ordinary profile with a
+  // conflicting legacy marker; it could predate the monotonic ID allocator.
+  const profiles = new Profiles()
+  const pendingTemporary = [...new Set([...pendingDeletionIds(), ...profiles.oneTimers()])]
+  const temporary = pendingTemporary.filter(id => !profiles.find(id) || profiles.find(id)?.oneTime === true)
+  const explicitTickets=pendingExplicitDeletions()
+  const explicit=explicitTickets.filter(ticket=>!profiles.find(ticket.id)||profiles.find(ticket.id)?.seed===ticket.seed).map(ticket=>ticket.id)
+  const cleanupIds=[...new Set([...temporary,...explicit])]
+  let cleanupWarning = invalidDeletionMarkers() || pendingTemporary.length !== temporary.length || explicitTickets.length!==explicit.length
+  if (pendingTemporary.length !== temporary.length) console.error('[one-time] conflicting cleanup ticket retained; ordinary profile preserved')
+  if (temporary.length && !markForDeletion(temporary)) { dialog.showErrorBox('Silas', tr('m.one-time.cleanupNotReserved')); throw new Error('Temporary profile cleanup marker could not be preserved') }
+  const diskPurged=eraseOneTime(cleanupIds)
+  cleanupWarning ||= diskPurged.length!==cleanupIds.length
   const sess = new SessionObj()
   const pr = sess.windowOnStart() // window size and position from last time (and "maximized")
-  const profiles = new Profiles()
+  // Temporary/deleted profiles must not leave the browser's remembered tab URLs behind.
+  sess.shouldKeep = id => { const p = profiles.find(id); return !!p && !p.oneTime }
+  sess.pruneProfiles()
   const secrets = new Secrets()
   const library = new Library()
-  const settings = new Settings()
-  // The colour scheme sites see: light by default; "as in the system" gives dark sites on a dark system, but on YouTube it can bring back the page-reload loop (the site's own theme refresh).
+  const settings = new Settings(systemDark)
+  // Fresh website preference is light; the interface retains its independently chosen theme.
   applyPageTheme(settings.get().pageTheme)
   // We set the interface language FIRST: further down the file menus and labels are already built, and changing it afterwards
   // is too late. Pages get it as a synchronous reply from their preload (CHANNEL.languageSync).
@@ -143,7 +164,8 @@ async function launch(): Promise<void> {
   const update = new Update(settings)
   // Everything under safeStorage is decrypted HERE, before the first window and the first handler (vault.ts): decryption is now
   // asynchronous, while the storages further on answer synchronously from memory. A window opened earlier would see "no number" and "no passwords".
-  await openVault()
+  let walletStorageWarning = false
+  if (WalletStore.hasLegacy()) { try { await WalletStore.open() } catch { walletStorageWarning = true; console.error('[wallet] legacy storage could not be migrated') } }
   // Password manager: the storage is decrypted right here, before the first window, otherwise the first page would ask "what to fill in"
   // before the file is read and would get "nothing"
   const passwords = new Passwords()
@@ -151,10 +173,13 @@ async function launch(): Promise<void> {
   const vpn = new Vpn()
   // P2P chat on Nostr (Pro): the private key and correspondence are also under the vault (chat.ts)
   const chat = new Chat()
+  const devices = new Devices(() => silasAccount.numberForDisplay())
   // History and bookmarks are also under the vault: the list of visited pages is exactly what is bought from a privacy browser
   const history = new History()
-  history.shouldKeep = (id) => settings.get().history !== false && !profiles.find(id)?.withoutHistory
-  app.on('before-quit', () => history.onExit()) // unwritten to disk: otherwise the history of the last seconds is lost
+  history.shouldKeep = (id) => {
+    const p = profiles.find(id)
+    return settings.get().history !== false && !!p && !p.withoutHistory && !p.oneTime
+  }
   // One-time profiles: none must remain on exit. We do only the synchronous part: a mark to erase folders and deletion
   // of the profiles themselves with secrets; the folders are erased by the next launch (one-time.ts: why exactly so).
   // Called by both a normal exit and by panic: panic exits via app.exit, which does not let before-quit happen at all,
@@ -162,29 +187,58 @@ async function launch(): Promise<void> {
   const removeOneTime = (): void => {
     const ids = profiles.oneTimers()
     if (!ids.length) return
-    markForDeletion(ids)
+    if (!markForDeletion(ids)) { console.error('[one-time] cleanup ticket not written; retaining profiles for recovery'); return }
     for (const id of ids) {
       try { secrets.removeAll(id) } catch { /* there may have been no secrets */ }
       try { history.removeProfile(id) } catch { /* there may have been no history */ }
+      try { passwords.removeProfile(id) } catch { /* there may have been no saved passwords */ }
+      sess.forgetProfile(id)
       profiles.deleteOnExit(id) // on exit we delete even the last one: the "do not touch the last" ban is needed only by a running browser
     }
-    history.onExit() // the history deletion must also be flushed to disk
+    void history.onExit() // normal quit also waits for the history queue below
+    sess.writeNow()
     console.log('[one-time] profiles removed on exit:', ids.length)
   }
   app.on('before-quit', removeOneTime)
   await Promise.all([secrets.load(), library.load(), silasAccount.load(), passwords.load(), history.load(), vpn.load(), chat.load()])
   // Proxy passwords from the plain JSON of the previous version move to secrets.bin
-  profiles.migratePasswords(secrets)
-  void applySecretsAndCookies(secrets, library)
+  try{await profiles.migratePasswords(secrets,cleanupIds)}catch(e){dialog.showErrorBox('Silas',tr('m.profiles.legacyCredentialRecovery'));throw e}
+  // Retire profile records only after all retained legacy credentials made it
+  // into protected storage; no profile metadata is rewritten before migration.
+  for(const id of cleanupIds)if(profiles.find(id)?.oneTime||explicit.includes(id))profiles.deleteOnExit(id)
+  // Restore installs its validated data before exposing any profile or page.
+  await applySecretsAndCookies(secrets, library)
+  // Durable tickets are kept until all three encrypted stores and on-disk
+  // directories are clean. A failed operation is retried at the next launch.
+  const rules = new SiteRules()
+  if (cleanupIds.length) {
+    const restored = await Promise.allSettled([secrets.purgeProfiles(cleanupIds), passwords.purgeProfiles(cleanupIds), history.purgeProfiles(cleanupIds)])
+    const rulesDone = rules.purgeProfiles(cleanupIds)
+    if (restored.every(result => result.status === 'fulfilled' && result.value) && rulesDone) {
+      const tempDone=completeOneTime(diskPurged.filter(id=>temporary.includes(id)))
+      const explicitDone=completeExplicitDeletions(diskPurged.filter(id=>explicit.includes(id)))
+      if(!tempDone||!explicitDone)cleanupWarning=true
+    }
+    else { cleanupWarning = true; console.error('[one-time] encrypted cleanup incomplete; ticket kept') }
+  }
   const backups = new Backups(profiles, settings, secrets, library)
   // Themes: import dialogs need a window, we take the focused one
   const themes = new Themes(settings, () => windows.focused()?.win ?? null)
   const exceptions = new CertificateExceptions()
   const permissions = new Permissions(profiles)
-  const rules = new SiteRules()
   const downloads = new Downloads(profiles)
+  const downloadsReady = await downloads.initialize()
   downloads.access = () => silasAccount.signedIn()
-  app.on('before-quit', () => downloads.onExit()) // lists with the "clear on exit" box checked, and quarantines
+  let storageFlushed = false, storageFlushStarted = false
+  app.on('before-quit', e => {
+    if (storageFlushed) return
+    e.preventDefault()
+    if (storageFlushStarted) return
+    storageFlushStarted = true
+    // Encryption is async; preserve the final metadata snapshot without keeping
+    // the browser open indefinitely if the operating system keyring is stuck.
+    void Promise.race([Promise.allSettled([downloads.onExit(), history.onExit()]), new Promise<void>(resolve => setTimeout(resolve, 3000))]).finally(() => { storageFlushed = true; app.quit() })
+  })
   // Chrome extensions (wallets): paths live in the shared settings, loading goes into each profile's partition on its first tab
   const extensions = new Extensions(settings)
   extensions.profilesWithPartitions = () => profiles.all().map((p) => p.id)
@@ -194,7 +248,10 @@ async function launch(): Promise<void> {
   // Wallet via WalletConnect: sites see window.ethereum, the phone signs (main/wallet.ts has the same place for
   // why not extensions). Enabled per profile separately and off by default.
   const wallet = new Wallet()
+  wallet.allowed = id => { const p = profiles.find(id); return !!p?.wallet && (!p.proxy || p.proxy.type === 'net') }
   const windows: Windows = new Windows({ downloads, profiles, secrets, library, settings, sess, themes, account: silasAccount, exceptions, permissions, rules, extensions, passwords, history, beforePanic: removeOneTime, vpn, wallet })
+  downloads.onPersistenceWarning = () => windows.focused()?.say(tr('m.downloads.metadataUnavailable'))
+  downloads.onDestinationWarning = () => windows.focused()?.say(tr('m.downloads.foldersOverlap'))
   // The profile tunnel fell on its own: the user must learn at once, otherwise they just see "the page does not open"
   vpn.onGaveUp = (profile) => { for (const oo of windows.list) oo.tabList.rotateVpnNow(profile) }
   vpn.onRestarted = (profile) => { for (const oo of windows.list) void oo.tabList.proxyChecked(profile) }
@@ -203,6 +260,7 @@ async function launch(): Promise<void> {
   // A profile was created, deleted or changed: tell ALL our pages: the start page in every window, the profile menu,
   // the manager, the profile panel. Only ours (file:): sites have nothing to know about profiles and no reason to.
   profiles.onChange = () => {
+    wallet.enforceRouting()
     for (const wc of webContents.getAllWebContents()) {
       if (!wc.isDestroyed() && wc.getURL().startsWith('file:')) wc.send(CH.profilesChanged)
     }
@@ -211,23 +269,30 @@ async function launch(): Promise<void> {
   // already arrive as an error right in the form; only a write failure lands here, which happens after "Save".
   secrets.onWriteFailure = (text) => windows.focused()?.say(text)
   // The permission question is shown by the window where the asking tab lives; the text is built here (main does not know the page language: it sends keys)
-  permissions.ask = (wc, id, kk) => { const oo = windows.bySender(wc); return !!oo && oo.askPermission(id, JSON.stringify({ origin: kk.origin, p: kk.permission, m: kk.media ?? [] })) }
-  ipcMain.on(CH.permissionsState, (e) => { const pp = windows.profileByWc(e.sender); e.returnValue = pp !== undefined && pp > 0 ? permissions.states(pp, e.senderFrame?.origin ?? '') : {} })
-  ipcMain.on(CH.permissionReply, (e, id: unknown, ok: unknown) => { if (windows.bySender(e.sender) && Number.isInteger(id)) permissions.reply2(id as number, ok === true) })
+  permissions.ask = (wc, id, kk) => {
+    const oo = windows.bySender(wc)
+    return oo?.askPermission(id, JSON.stringify({ origin: kk.origin, p: kk.permission, m: kk.media ?? [] })) ? oo.ui.webContents : null
+  }
+  // Read-only, from the profile's actual session policy; never expose a page bridge.
+  ipcMain.on(CH.privacyStrictState, (e) => { e.returnValue = strictProfileEnabled(e.sender.session) })
+  ipcMain.on(CH.permissionsState, (e) => { const pp = windows.profileByWc(e.sender); e.returnValue = pp !== undefined && pp > 0 ? permissions.states(pp, e.senderFrame?.origin ?? '', e.sender) : {} })
+  ipcMain.on(CH.permissionReply, (e, id: unknown, ok: unknown) => {
+    if (Number.isInteger(id)) permissions.reply2(id as number, ok === true, true, e.sender)
+  })
   // Links from the system: a single instance, a second launch with an address arrives here
-  const linkFromArguments = (argv2: string[]) => argv2.find((a) => /^https?:\/\//i.test(a))
+  const linkFromArguments = (args: string[]) => args.map(systemAddress).find(Boolean)
   ipcMain.handle(CH.linkChosenInfo, (e, url: unknown, id: unknown, remember: unknown) => {
-    if (!(e.senderFrame?.url ?? '').includes('/startpage/choose.html') || !silasAccount.signedIn() || typeof url !== 'string' || !Number.isInteger(id) || !profiles.find(id as number)) return false
-    const hh = hostFrom(url); if (!hh) return false
-    if (remember === true) rules.set(hh, id as number)
+    if (!isTrustedStartSender(e, ['choose.html']) || !silasAccount.signedIn() || typeof url !== 'string' || !Number.isInteger(id) || !profiles.find(id as number)) return false
+    const hh = hostFrom(url); if (!hh && !localHtmlAddress(url)) return false
+    if (hh && remember === true) rules.set(hh, id as number)
     const oo = windows.bySender(e.sender) ?? windows.focused()
     oo.tabList.selectProfile(id as number); oo.tabList.createInProfile(id as number, url)
     return true
   })
-  void registerAsBrowser().catch(() => {})
+  void registerAsBrowser().catch(() => console.warn('[default-browser] registration failed'))
   app.on('second-instance', (_e, argv2) => { const u = linkFromArguments(argv2); windows.focused()?.show(); if (u) windows.linkFromSystem(u, rules) })
   { const u = linkFromArguments(process.argv); if (u) setTimeout(() => windows.linkFromSystem(u, rules), 1500) }
-  const onSettingsPage = (e: IpcMainInvokeEvent) => (e.senderFrame?.url ?? '').includes('/startpage/settings.html') && silasAccount.signedIn()
+  const onSettingsPage = (e: IpcMainInvokeEvent) => isTrustedStartSender(e, ['settings.html']) && silasAccount.signedIn()
   // We read custom hotkeys BEFORE the first window: otherwise the first tab would manage to attach a handler with the factory ones
   loadHotkeys()
   attachHotkeys(onSettingsPage)
@@ -240,9 +305,9 @@ async function launch(): Promise<void> {
     const rr = rules.profileFor(hh) // we take the profile from OUR table, not from what the page sent
     if (how === 'tam' && rr) windows.openLinkInProfile(rr.profileNumber, url, oo); else if (how === 'here') oo.tabList.allowHere(url)
   })
-  attachBackups(backups, settings, () => silasAccount.signedIn(), (wc) => windows.bySender(wc)?.win)
+  const invalidateBackupSelection = attachBackups(backups, settings, () => silasAccount.signedIn(), (wc) => windows.bySender(wc)?.win)
   backups.scheduledRun()
-  attachSilasAccount(silasAccount, { windowBy: (wc) => windows.bySender(wc)?.win, onExit: () => { windows.showSignIn(); void windows.stopEverything() }, onEntry: (wc) => { windows.closeSignInExcept(wc); offerSession(); const u = windows.pendingLink; if (u) { windows.pendingLink = null; windows.linkFromSystem(u, rules) } } })
+  attachSilasAccount(silasAccount, { windowBy: (wc) => windows.bySender(wc)?.win, onExit: () => { invalidateBackupSelection(); chat.turnOff(); devices.stop(); windows.showSignIn(); void windows.stopEverything() }, onEntry: (wc) => { invalidateBackupSelection(); chat.turnOff(); devices.stop(); windows.closeSignInExcept(wc); offerSession(); const u = windows.pendingLink; if (u) { windows.pendingLink = null; windows.linkFromSystem(u, rules) } } })
   // Pro: license (offline, by signature) and purchase (our Worker). The bridge is bridge-pro.ts
   const license = new License(silasAccount)
   const purchase = new Purchase(license, profiles)
@@ -314,7 +379,7 @@ async function launch(): Promise<void> {
   windows.hasPro = () => license.hasPro2()
   // The plan changed (a key was entered, a key expired, signed out): the headers and side panels of all windows must learn
   // at once, not at the next random update: otherwise a purchased Pro "does not turn on" until a restart
-  license.onChange2 = () => { if (!license.hasPro2()) { try { api.disable() } catch { /* not running */ } }; for (const oo of windows.list) { oo.tabList.refreshState(); oo.extensionsPanel.refreshChat() } }
+  license.onChange2 = () => { if (!license.hasPro2()) { chat.turnOff(); try { api.disable() } catch { /* not running */ } }; for (const oo of windows.list) { oo.tabList.refreshState(); oo.extensionsPanel.refreshChat() } }
   windows.chatUnread = () => chat.unreadTotal()
   // P2P chat on Nostr: a new message: tell the settings page and the chat page in the panel so they redraw
   // the conversation themselves; also update the unread dot in the header and on the panel tab in every window.
@@ -327,14 +392,15 @@ async function launch(): Promise<void> {
     for (const oo of windows.list) { oo.tabList.refreshState(); oo.extensionsPanel.refreshChat() }
   }
   app.on('before-quit', () => chat.turnOff())
-  attachPro(license, purchase, () => silasAccount.signedIn(), (wc) => windows.bySender(wc)?.tabList.activeProfileId() ?? 0, vpn, scripts, api, chat, runScript)
+  chat.enabled = () => settings.enabled('chat') && silasAccount.signedIn() && license.hasPro2()
+  attachPro(license, purchase, () => silasAccount.signedIn(), (wc) => windows.bySender(wc)?.tabList.activeProfileId() ?? -1, vpn, scripts, api, chat, runScript, () => settings.enabled('chat'))
   // Page translation: the user enters the server (BYO, like WireGuard and the AI key), see translation.ts for why not Google
   const translation = new Translation(settings)
   // Account devices: the list lives on Nostr relays and is keyed by the account number (devices.ts, which also says why
   // it is accounting, not a lock). We supply the number as a function: on "Sign out" it disappears, and the list with it
-  const devices = new Devices(() => silasAccount.numberForDisplay())
+  app.on('before-quit', () => devices.stop())
   const placeSpot = new Place()
-  attachThemes(themes, settings, () => { const oo = windows.focused(); oo.settingsOverlay.close(); oo.ui.webContents.send(CH.headerEditNow) }, (ee) => windows.openSettings('kind', ee), () => {
+  attachThemes(themes, settings, () => { if (process.platform === 'darwin') return; const oo = windows.focused(); oo.settingsOverlay.close(); oo.ui.webContents.send(CH.headerEditNow) }, (ee) => windows.openSettings('kind', ee), () => {
     const wc = windows.startActive()
     if (!wc) return false // the active one is not a start page: nowhere to turn the mode on, settings will tell the user
     windows.focused().settingsOverlay.close(); wc.send(CH.startEdit, true); wc.focus()
@@ -344,10 +410,27 @@ async function launch(): Promise<void> {
   themes.onChange2 = (tt) => windows.paint(tt)
   const sleep = new Sleep(windows, profiles, placeSpot, () => settings.get().sleep)
   attachPasswords(passwords, windows, settings, pin, profiles)
-  attachSearchTips(settings)
-  new Agent(windows, settings)
-  new Warmup(windows)
-  new Synchronizer(windows)
+  attachSearchTips(settings, wc => windows.bySender(wc)?.tabList.searchSession(wc))
+  const agent = new Agent(windows, settings)
+
+  const synchronizer = new Synchronizer(windows, settings)
+  // Native Chromium media-query changes never require a page reload or site script.
+  const refreshPageTheme = () => { for (const oo of windows.list) oo.tabList.refreshState() }
+  settings.onPageThemeChanged = refreshPageTheme
+  nativeTheme.on('updated', refreshPageTheme)
+  app.once('will-quit', () => nativeTheme.removeListener('updated', refreshPageTheme))
+  settings.onFeaturesChanged = () => {
+    agent.featuresChanged()
+    synchronizer.featuresChanged()
+    translation.featuresChanged()
+    if (!settings.enabled('chat')) chat.turnOff()
+    for (const oo of windows.list) {
+      oo.aiPanel.featuresChanged()
+      oo.extensionsPanel.featuresChanged()
+      oo.menu.close()
+      oo.tabList.refreshState()
+    }
+  }
   attachHistory(history, windows)
   attachImport({ profiles, secrets, settings, windows })
   passwords.onWriteFailure = (text) => windows.focused()?.say(text)
@@ -364,6 +447,10 @@ async function launch(): Promise<void> {
   //    internal pages live in it, they need no permissions at all. Important: profiles have their own session and their own handler (permissions.ts),
   //    this ban does not touch them. Without it Electron would silently answer "yes" to the internal pages' requests.
   app.on('web-contents-created', (_e, wc) => {
+    // Login popups and other same-partition renderers must inherit the
+    // profile's WebRTC policy before their first navigation.
+    applyKnownProfileRtc(wc)
+    applyStrictNavigationGuard(wc)
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     wc.on('will-attach-webview', (ev) => ev.preventDefault())
     // THE "DEAD" WINDOW (complaint 2026-12-04): the window minimizes and restores (the buttons are the system's), but inside it is empty and nothing responds.
@@ -386,32 +473,27 @@ async function launch(): Promise<void> {
   // (preload/page.ts looks at the path), so a site cannot call these channels. But "cannot today" is not the same
   // as "will not be able to": one new bridge on a page where a site lives and everything opens. So actions that change
   // settings or delete data check themselves that they came from OUR page, and do not trust that two layers away.
-  const OUR_PAGES_URL = pathToFileURL(join(__dirname, '../startpage')).href + '/'
-  const RENDERER_URL = pathToFileURL(join(__dirname, '../renderer')).href + '/'
-  const fromOurs = (e: IpcMainEvent | IpcMainInvokeEvent) => {
-    const u = e.senderFrame?.url ?? ''
-    return u.startsWith(OUR_PAGES_URL) || u.startsWith(RENDERER_URL)
-  }
+  const fromOurs = (e: IpcMainEvent | IpcMainInvokeEvent) => isTrustedStartSender(e) || isTrustedRendererSender(e)
   ipcMain.handle(CH.startSettings, (e) => (fromOurs(e) ? settings.get() : null))
   ipcMain.on(CH.startSettingsSet, (e, pp) => { if (fromOurs(e)) settings.set(pp) })
   ipcMain.handle(CH.startOptions, (e) => (fromOurs(e) ? (() => { const oo = fingerprintOptions(); return license.hasPro2() ? oo : { ...oo, templates: [] } })() : null)) // country templates are Pro
   // Authorization on the profile proxy. SOCKS5 with a login is not supported by Chromium: this is an engine limitation, not ours.
   app.on('login', (e, wc, _d, authInfo, cb) => {
     if (!authInfo.isProxy) return
-    const uu = windows.proxyCredentials(wc)
+    const uu = windows.proxyCredentials(wc, authInfo)
     if (uu) { e.preventDefault(); cb(uu.user, uu.pass) }
   })
-  ipcMain.on(CH.startSearch, (e, request: unknown) => { if (silasAccount.signedIn() && typeof request === 'string' && request.trim()) windows.tabsFor(e.sender).navigate(request.trim().slice(0, 2000)) })
-  ipcMain.handle(CH.startProfiles, (e) => ({ profiles: profiles.all(), activeId: windows.tabsFor(e.sender).activeProfileId(), avatarsUrl: profiles.avatarsUrl(), nextMark: profiles.nextLabel() }))
+  ipcMain.on(CH.startSearch, (e, request: unknown) => { if (fromOurs(e) && silasAccount.signedIn() && typeof request === 'string' && request.trim()) windows.tabsFor(e.sender).navigate(request.trim().slice(0, 2000)) })
+  ipcMain.handle(CH.startProfiles, (e) => fromOurs(e) ? ({ profiles: profiles.all(), activeId: windows.tabsFor(e.sender).activeProfileId(), avatarsUrl: profiles.avatarsUrl(), nextMark: profiles.nextLabel() }) : null)
   // Choosing a profile picture: main opens the dialog (the page has no file access), gives the bytes, and the page itself shrinks
   // to 128x128, which works with webp too, which nativeImage does not read. We will not keep the source, a ready PNG goes to userData.
   ipcMain.handle(CH.startPicture, async (e) => {
+    if (!fromOurs(e) || !silasAccount.signedIn()) return null
     const parent = windows.bySender(e.sender)?.win ?? windows.focused().win
     const rr = await dialog.showOpenDialog(parent, { properties: ['openFile'], filters: [{ name: tr('m.index.images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
     const pathName = rr.filePaths[0]
     if (rr.canceled || !pathName) return null
-    if ((await stat(pathName)).size > 25 * 1024 * 1024) return null // a phone photo can be 6-10 MB; more than 25 is certainly not an avatar
-    return new Uint8Array(await readFile(pathName))
+    try { return new Uint8Array(await readBounded(pathName, 25 * 1024 * 1024)) } catch { return null }
   })
 
   const vv = (e: IpcMainEvent | IpcMainInvokeEvent) => windows.tabsFor(e.sender)
@@ -432,8 +514,12 @@ async function launch(): Promise<void> {
     void oo.extensionPopup.toggle(uid, { x: numberVal(mm.x), y: numberVal(mm.y), w: numberVal(mm.w), h: numberVal(mm.h) })
   })
   // The chat button in the header: the side panel on the "Chat" tab. Without Pro there is no button in the header at all, but the panel checks too
-  // The header sun/moon button: what websites see flips between light and dark at once (settings keep it)
-  ipcMain.on(CH.togglePageTheme, (e) => { if (!silasAccount.signedIn() || !windows.bySender(e.sender)) return; settings.set({ pageTheme: settings.get().pageTheme === 'dark' ? 'light' : 'dark' }); for (const oo of windows.list) oo.tabList.refreshState() })
+  // Change Chromium's website color preference, not the site's own theme or saved data.
+  ipcMain.on(CH.togglePageTheme, (e) => {
+    if (!silasAccount.signedIn() || !windows.bySender(e.sender)) return
+    const dark = !nativeTheme.shouldUseDarkColors
+    settings.set({ pageTheme: dark ? 'dark' : 'light' })
+  })
   ipcMain.on(CH.openBookmarks, (e) => { if (silasAccount.signedIn()) windows.bySender(e.sender)?.tabList.openProfilePanel(undefined, false, 'account') })
   ipcMain.on(CH.toggleChat, (e) => { if (silasAccount.signedIn()) void windows.bySender(e.sender)?.tabList.toggleChat?.() })
   // AI panel and wallet icons in the header are the same pinned buttons as for extensions
@@ -450,56 +536,64 @@ async function launch(): Promise<void> {
     if (typeof method !== 'string') return { error: { code: -32602, message: 'bad method' } }
     const oo = windows.bySender(e.sender)
     const profile = oo?.tabList.tabProfile(e.sender) ?? 0
-    if (!profile || !profiles.find(profile)?.wallet) return { error: { code: 4100, message: 'Wallet is off for this profile' } }
-    const origin = (() => { try { return new URL(e.senderFrame?.url ?? '').origin } catch { return '' } })()
-    return wallet.request(profile, origin, method, Array.isArray(par) ? par : [], e.sender.session)
+    if (!profile || !profiles.find(profile)?.wallet || e.senderFrame?.parent) return { error: { code: 4100, message: 'Wallet is unavailable for this request' } }
+    let origin = ''
+    try {
+      const page = new URL(e.senderFrame?.url ?? '')
+      if (page.protocol !== 'https:' && !(page.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(page.hostname))) return { error: { code: 4100, message: 'Wallet access requires a secure site' } }
+      if (new URL(e.sender.getURL()).origin !== page.origin) return { error: { code: 4100, message: 'Invalid requesting frame' } }
+      origin = page.origin
+    } catch { return { error: { code: 4100, message: 'Invalid origin' } } }
+    return wallet.request(profile, origin, method, Array.isArray(par) ? par : [], e.sender.session, () => permissions.requestWalletConsent(profile, origin, e.sender))
   })
   // The site asked for an account and the wallet is not linked: we open the wallet panel ourselves, otherwise the user sees "the button does not work"
   wallet.onLinkRequest = (profile) => { for (const oo of windows.list) if (oo.tabList.activeProfileId() === profile) void oo.tabList.toggleWallet?.(true) }
-  wallet.onChange = (profile) => {
+  wallet.onChange = (profile, previousSites) => {
     const ss = wallet.state(profile)
     for (const wc of webContents.getAllWebContents()) {
       if (wc.isDestroyed()) continue
-      const u = wc.getURL()
-      if (u.includes('/startpage/wallet.html')) wc.send(CH.walletEventChannel, 'state', ss)
+      const u = wc.getURL(), owner = windows.bySender(wc)
+      if (owner?.tabList.activeProfileId() === profile && isTrustedStartURL(u) && u.split('?')[0].endsWith('/wallet.html')) wc.send(CH.walletEventChannel, 'state', ss)
     }
-    // To the profile's sites: provider events, as any wallet does
     for (const oo of windows.list) oo.tabList.profilePages(profile).forEach((wc) => {
       if (wc.isDestroyed()) return
-      wc.send(CH.walletEventChannel, 'accountsChanged', ss.address ? [ss.address] : [])
-      wc.send(CH.walletEventChannel, 'chainChanged', ss.networkId)
-      wc.send(CH.walletEventChannel, 'solChanged', ss.solAddress)
+      let origin = ''; try { origin = new URL(wc.getURL()).origin } catch { return }
+      const approved = wallet.approvedOrigin(profile, origin)
+      if (!approved && !previousSites?.has(origin)) return
+      wc.send(CH.walletEventChannel, 'accountsChanged', approved && ss.address ? [ss.address] : [], origin)
+      wc.send(CH.walletEventChannel, 'chainChanged', approved ? ss.networkId : '0x1', origin)
+      wc.send(CH.walletEventChannel, 'solChanged', approved ? ss.solAddress : '', origin)
     })
   }
   ipcMain.handle(CH.walletState, (e) => {
-    if (!fromOurs(e)) return null
-    const oo = windows.bySender(e.sender) ?? windows.focused()
+    if (!isTrustedStartSender(e, ['wallet.html'])) return null
+    const oo = windows.bySender(e.sender)
     return wallet.state(oo?.tabList.activeProfileId() ?? 0)
   })
   ipcMain.handle(CH.walletLink, async (e) => {
-    if (!fromOurs(e)) return { error: 'source' }
-    const oo = windows.bySender(e.sender) ?? windows.focused()
+    if (!isTrustedStartSender(e, ['wallet.html'])) return { error: 'source' }
+    const oo = windows.bySender(e.sender)
     const profile = oo?.tabList.activeProfileId() ?? 0
     if (profile <= 0) return { error: tr('wc.noProfile') }
     return wallet.link4(profile)
   })
   // Network choice in the wallet panel: chainChanged goes to the profile's sites, as with wallet_switchEthereumChain
   ipcMain.handle(CH.walletChain, (e, networkId: unknown) => {
-    if (!fromOurs(e) || typeof networkId !== 'string') return false
-    const oo = windows.bySender(e.sender) ?? windows.focused()
+    if (!isTrustedStartSender(e, ['wallet.html']) || typeof networkId !== 'string') return false
+    const oo = windows.bySender(e.sender)
     return wallet.selectNetwork(oo?.tabList.activeProfileId() ?? 0, networkId)
   })
   ipcMain.handle(CH.walletUnlink, async (e) => {
-    if (!fromOurs(e)) return
-    const oo = windows.bySender(e.sender) ?? windows.focused()
+    if (!isTrustedStartSender(e, ['wallet.html'])) return
+    const oo = windows.bySender(e.sender)
     await wallet.unlink(oo?.tabList.activeProfileId() ?? 0)
   })
-  // Page translation: a second press returns the original. If no server is entered we send NOTHING, but explain and
-  // open settings: sending a page "somewhere" on the user's behalf is not ours to do (main/translation.ts).
+  // Translation starts only from the user's action and uses the selected provider through the profile session.
   const translateFor = (oo: SilasWindow): void => {
     if (!silasAccount.signedIn()) return
     const wc = oo.tabList.currentForPanel()
     if (!wc || !/^https?:/i.test(wc.getURL())) { oo.say(tr('tr.noPage')); return }
+    oo.say(tr('tr.working'))
     void translation.toggle(wc, wc.session).then((rr) => {
       if ('configure' in rr) { oo.say(tr('tr.setup')); windows.openSettings('privacy'); return }
       if ('error' in rr) { oo.say(tr(rr.error)); return }
@@ -514,9 +608,9 @@ async function launch(): Promise<void> {
   // a user out of their own browser because of network silence would be wild.
   // The network waits for no one here: we give what is known at once and update in the background. Waiting for relays in this reply once
   // killed the whole settings window: its layer is removed by the watchdog after 3 seconds (devices.ts, state()).
-  ipcMain.handle(CH.devicesList, (e) => {
+  ipcMain.handle(CH.devicesList, (e, refresh: unknown) => {
     if (!fromOurs(e) || !silasAccount.signedIn()) return null
-    devices.refreshInBackground()
+    if (refresh === true) devices.refreshInBackground()
     return devices.state()
   })
   devices.onUpdate = () => {
@@ -528,6 +622,9 @@ async function launch(): Promise<void> {
     if (devices.kickedUs() > 0) {
       windows.focused()?.say(tr('devs.kickedUs'))
       silasAccount.signOut()
+      invalidateBackupSelection()
+      devices.stop()
+      chat.turnOff()
       windows.showSignIn()
       void windows.stopEverything()
     }
@@ -545,7 +642,7 @@ async function launch(): Promise<void> {
     for (const wc of webContents.getAllWebContents()) {
       if (wc.isDestroyed()) continue
       const u = wc.getURL()
-      if (u.startsWith(OUR_PAGES_URL) || u.startsWith(RENDERER_URL)) wc.reload()
+      if (isTrustedStartURL(u) || isTrustedRendererURL(u)) wc.reload()
     }
     return true
   })
@@ -588,17 +685,21 @@ async function launch(): Promise<void> {
   ipcMain.on(CH.forward, (e) => vv(e).forward())
   ipcMain.on(CH.refresh, (e) => vv(e).refresh())
   ipcMain.on(CH.toggleDownloads, (e) => windows.bySender(e.sender)?.downloadsPanel.toggle())
-  ipcMain.on(CH.errorRefresh, (e) => vv(e).refreshAfterError(e.sender))
+  ipcMain.on(CH.errorRefresh, (e) => { if (isTrustedStartSender(e, ['error.html'])) vv(e).refreshAfterError(e.sender) })
+  ipcMain.handle(CH.errorExternal, (e) => isTrustedStartSender(e, ['error.html']) && silasAccount.signedIn() ? vv(e).openHttpErrorExternally(e.sender) : false)
   ipcMain.on(CH.proxyErrorMsg, (e) => vv(e).openProfilePanel(undefined, false, 'set'))
-  // Certificate error: we remember details for the error page and REFUSE, except for one case: the user in "Details"
-  // twice confirmed the risk for THIS host in THIS profile (cert-exceptions.ts, in memory only until restart).
-  app.on('certificate-error', (e, wc, url, _err, certificate, cb) => {
-    try { rememberCertificate(wc.id, certificate) } catch { /* without details */ }
+  // Reject unknown certificates. An explicit exception is limited to the exact endpoint,
+  // certificate and nonfatal error; Privacy mode does not offer overrides.
+  app.on('certificate-error', (e, wc, url, err, certificate, cb) => {
     e.preventDefault()
     const pp = windows.profileByWc(wc), hostName = hostForException(url)
-    cb(pp !== undefined && pp !== NO_PROFILE && !!hostName && exceptions.has(pp, hostName))
+    const digest = certificateDigest(certificate.data)
+    const profile = pp === undefined ? undefined : profiles.find(pp)
+    const allowed = !!profile && profile.mode !== 'privacy' && !!hostName && exceptions.has(pp!, hostName, digest, err)
+    if (!allowed) try { rememberCertificate(wc.id, url, err, digest, certificate) } catch { /* without details */ }
+    cb(allowed)
   })
-  ipcMain.on(CH.errorException, (e) => { if (e.senderFrame?.url.startsWith(ERROR_PAGE_URL)) vv(e).allowCertificate(e.sender) })
+  ipcMain.on(CH.errorException, (e) => { if (isTrustedStartSender(e, ['error.html'])) vv(e).allowCertificate(e.sender) })
   ipcMain.on(CH.resetZoom, (e) => vv(e).activeZoom(0))
 
   // The "restore the previous session" plate: once, when the user has already signed in and the header is ready to listen
@@ -622,6 +723,10 @@ async function launch(): Promise<void> {
   })
 
   windows.create({ bounds: { x: pr.x, y: pr.y, width: pr.width, height: pr.height }, maximized: pr.maximized })
+  if (!vaultReady) setTimeout(() => windows.focused()?.say(tr('m.vault.unavailable')), 2200)
+  if (walletStorageWarning) setTimeout(() => windows.focused()?.say(tr('wc.storageMigration')), 1900)
+  if (cleanupWarning) setTimeout(() => windows.focused()?.say(tr('m.one-time.cleanupPending')), 1600)
+  if (!downloadsReady || !vaultReady) setTimeout(() => windows.focused()?.say(tr('m.downloads.metadataUnavailable')), 2100)
   sess.rememberWindow(windows.focused().win) // at once, without waiting for the first window movement
   // The offer to restore a session comes AFTER sign-in by number, not at startup: before sign-in profiles do not
   // come up anyway, and the plate would fade while the user types the number (exactly what the test bench caught).
@@ -664,27 +769,16 @@ app.on('child-process-gone', (_e, dd) => {
 })
 const d_code = (dd: { exitCode?: number }) => String(dd.exitCode ?? '')
 
-// --- Memory. The machine we write for is 8 GB and four threads, and there every live tab is a separate Chromium
-// process with its own chunk of memory. A renderer process ceiling makes Chromium REUSE them instead of
-// spawning new ones: this is exactly how Chrome behaves on weak devices.
-// What is lost, honestly: inside ONE profile two different sites may end up in one process, i.e. site isolation weakens
-// (protection from reading another tab via vulnerabilities like Spectre). PROFILE isolation does not suffer at all:
-// Chromium never reuses a process between different partitions, and a profile with us is a partition. Cookies and storage of
-// profiles do not mix at any ceiling.
-const gb = Math.round(totalmem() / 1073741824)
-const processCeiling = gb <= 4 ? 4 : gb <= 8 ? 8 : gb <= 16 ? 14 : 24
-app.commandLine.appendSwitch('renderer-process-limit', String(processCeiling))
+// Keep Chromium site isolation instead of imposing a reduced renderer process ceiling.
+configureProcessIsolation(app)
 // Disk cache: we have 40 GB in total, while "as many profiles as you like" is promised. 150 MB per partition is a ceiling after which
 // Chromium evicts the old by itself instead of growing until space runs out.
 app.commandLine.appendSwitch('disk-cache-size', String(150 * 1024 * 1024))
 
 // One instance: a second launch (including with an address from a messenger) is passed to the first
-// The scheme for the Windows-font substitutes (see fingerprint/inject.ts): it must ignore the page's CSP and allow CORS, otherwise a strict font-src blocks the font.
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'silas-font', privileges: { standard: true, secure: true, bypassCSP: true, corsEnabled: true, supportFetchAPI: true } },
-  // The blocker's stand-ins for blocked scripts (see blocker/index.ts): a redirect to a data: URL is refused by Chromium (ERR_UNSAFE_REDIRECT), a redirect to this scheme is not.
-  { scheme: 'silas-stub', privileges: { standard: true, secure: true, bypassCSP: true, corsEnabled: true, supportFetchAPI: true } },
-])
-if (!app.requestSingleInstanceLock()) { console.log("[start] Silas is already running with this data folder: the first window was asked to come forward"); app.quit() }
+if (portableRefusal()) {
+  dialog.showErrorBox('Silas', 'Portable data cannot be opened. Silas stopped without starting a normal profile.\n\n' + portableRefusal())
+  app.exit(1)
+} else if (!app.requestSingleInstanceLock()) { console.log("[start] Silas is already running with this data folder: the first window was asked to come forward"); app.quit() }
 else void app.whenReady().then(launch).catch((e) => { console.error('[start] failed to start:', e instanceof Error ? e.message : tr('m.index.unknownError')); app.quit() })
 app.on('window-all-closed', () => app.quit())

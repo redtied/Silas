@@ -26,24 +26,30 @@ const TIMEOUT_MS = 10_000
 // Reads exactly n bytes from the socket (the remainder is left in the buffer for the next read)
 function reader(s: Socket) {
   let buf = Buffer.alloc(0)
+  let ended: Error | null = null
   let waiting: { n: number; ok: (b: Buffer) => void; fail: (e: Error) => void } | null = null
   const trying = () => { if (waiting && buf.length >= waiting.n) { const w = waiting; waiting = null; const rr = buf.subarray(0, w.n); buf = buf.subarray(w.n); w.ok(rr) } }
-  s.on('data', (dd) => { buf = Buffer.concat([buf, dd]); trying() })
-  const failure = (e: Error) => { if (waiting) { const w = waiting; waiting = null; w.fail(e) } }
-  s.on('error', failure); s.on('close', () => failure(new Error('closed')))
+  s.on('data', (dd) => {
+    if (buf.length + dd.length > 65536) { s.destroy(new Error('SOCKS handshake too large')); return }
+    buf = Buffer.concat([buf, dd]); trying()
+  })
+  const failure = (e: Error) => { ended = e; if (waiting) { const w = waiting; waiting = null; w.fail(e) } }
+  s.on('error', failure); s.on('end', () => failure(new Error('ended'))); s.on('close', () => failure(new Error('closed')))
   return {
-    take: (n: number) => new Promise<Buffer>((ok, fail) => { waiting = { n, ok, fail }; trying() }),
+    take: (n: number) => new Promise<Buffer>((ok, fail) => { if (ended) { fail(ended); return }; waiting = { n, ok, fail }; trying() }),
     remainder: () => { const oo = buf; buf = Buffer.alloc(0); return oo },
   }
 }
 
 // Connecting to the provider and authorization. Success is a ready socket that has passed RFC 1929, or an error of a clear kind.
-async function authorize(pp: Provider): Promise<Socket> {
+async function authorize(pp: Provider, track?: (socket: Socket) => void): Promise<Socket> {
   const s = await new Promise<Socket>((ok, fail) => {
     const c = connect({ host: pp.host, port: pp.port, allowHalfOpen: true }) // a half closed by one side must not cut the other's answer
+    track?.(c)
     const tt = setTimeout(() => { c.destroy(); fail(new ProxyError('net-reply')) }, TIMEOUT_MS)
     c.once('connect', () => { clearTimeout(tt); ok(c) })
     c.once('error', () => { clearTimeout(tt); fail(new ProxyError('net-reply')) })
+    c.once('close', () => { clearTimeout(tt); fail(new ProxyError('net-reply')) })
   })
   const ch = reader(s)
   const stopFn = setTimeout(() => s.destroy(), TIMEOUT_MS) // a silent provider must not hang the startup
@@ -73,6 +79,7 @@ async function authorize(pp: Provider): Promise<Socket> {
 
 export class Relay {
   private server: Server | null = null
+  private readonly sockets = new Set<Socket>()
   port = 0
   // Called when, AFTER startup, the provider stopped accepting (for example the password was changed at the provider)
   onError: ((kind: ErrorKind) => void) | null = null
@@ -103,14 +110,19 @@ export class Relay {
 
   private async connection(client: Socket, pp: Provider): Promise<void> {
     if (!client.remoteAddress || !LOOP.has(client.remoteAddress)) { client.destroy(); return } // not from loopback: no answer
+    if (!this.server) { client.destroy(); return }
+    this.track(client)
+    const timer = setTimeout(() => client.destroy(), TIMEOUT_MS)
     client.on('error', () => client.destroy())
     const ch = reader(client)
     try {
       const gg = await ch.take(2)
       if (gg[0] !== 0x05) throw new Error(tr('m.socks-relay.notSocks5'))
-      await ch.take(gg[1]) // the client's methods do not matter to us: we answer "no authorization"
+      const methods = await ch.take(gg[1])
+      if (!methods.includes(0x00)) throw new Error('Unsupported local SOCKS authentication')
       client.write(Buffer.from([0x05, 0x00]))
-      const up = await authorize(pp)
+      const up = await authorize(pp, (socket) => this.track(socket))
+      if (client.destroyed || !this.server) { up.destroy(); return }
       client.removeAllListeners('data')
       up.on('error', () => client.destroy()); client.on('error', () => up.destroy())
       client.on('close', () => up.destroy()); up.on('close', () => client.destroy())
@@ -118,12 +130,22 @@ export class Relay {
       if (excess.length) up.write(excess)
       client.pipe(up); up.pipe(client)
     } catch (e) {
-      if (e instanceof ProxyError) this.onError?.(e.kind)
+      if (this.server && e instanceof ProxyError) this.onError?.(e.kind)
       client.destroy()
-    }
+    } finally { clearTimeout(timer) }
   }
 
-  close(): void { this.server?.close(); this.server = null }
+  private track(socket: Socket): void {
+    this.sockets.add(socket)
+    socket.once('close', () => this.sockets.delete(socket))
+  }
+  close(): void {
+    const previous = this.server
+    this.server = null
+    previous?.close()
+    // Closing a listening server alone leaves active and pending client sockets alive.
+    for (const socket of this.sockets) socket.destroy()
+  }
 }
 
 // For the proxy check: a trial authorization and that is all; the relay for the request is brought up separately

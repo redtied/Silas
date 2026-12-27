@@ -29,3 +29,12 @@ test('transliterated keys and enum values of older files are renamed', () => {
   const out = renameLegacyKeys({ tokens: { a: 1 }, motif: 'rain', mode: 'privacy', proxy: { tip: 'socks5', host: 'h' }, mode: 'share' })
   assert.deepEqual(out, { tokens: { a: 1 }, motif: 'rain', mode: 'share', proxy: { type: 'socks5', host: 'h' } })
 })
+
+test('legacy import ignores prototype-mutating names recursively', () => {
+  const malicious = JSON.parse('{"__proto__":{"isAdmin":true},"constructor":{"prototype":{"isAdmin":true}},"profiles":[{"prototype":{"inherited":true},"nameText":"A"}]}')
+  const result = renameLegacyKeys(malicious)
+  assert.equal(Object.getPrototypeOf(result), Object.prototype)
+  assert.equal(result.isAdmin, undefined)
+  assert.equal(Object.getPrototypeOf(result.profiles[0]), Object.prototype)
+  assert.deepEqual(result, { profiles: [{ nameText: 'A' }] })
+})

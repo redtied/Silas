@@ -5,7 +5,8 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { vaultAvailable, encrypt, decrypt, writeQueue } from './vault'
-import type { ProxyType, Geo, ProxyLibEntry } from '../shared/ipc'
+import type { Proxy, ProxyType, Geo, ProxyLibEntry } from '../shared/ipc'
+import { proxySecretBinding } from './secrets'
 import { tr } from '../shared/i18n'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 
@@ -79,6 +80,26 @@ export class Library {
 
   password(id: number): string | null { return this.openedOnes.get(id) ?? null }
 
+  // Profiles/drafts can outlive a removed library record. The reference alone
+  // is never authority to disclose this record's password to another endpoint.
+  matchesProxy(proxy: Proxy): boolean {
+    const id = proxy.libraryId
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return false
+    const entry = this.find(id)
+    const binding = proxySecretBinding({ ...proxy, libraryId: undefined })
+    return !!(entry && binding && binding === proxySecretBinding(entry))
+  }
+
+  passwordFor(proxy: Proxy): string | null {
+    return this.matchesProxy(proxy) ? this.password(proxy.libraryId!) : null
+  }
+
+  credentialUnavailable(proxy: Proxy): boolean {
+    if (!this.matchesProxy(proxy)) return true
+    const entry = this.find(proxy.libraryId!)
+    return !!entry?.passwordEnc && this.passwordFor(proxy) === null
+  }
+
   // In memory the password is already there; the ciphertext in the file appears right after, in order. The entry could be deleted while encrypting: then we write nothing.
   private encryptAndSave(id: number, password: string): void {
     void this.enqueue(async () => {
@@ -124,6 +145,11 @@ export class Library {
     this.save()
   }
 
-  deleteIt(id: number): void { this.list = this.list.filter((p) => p.id !== id); this.openedOnes.delete(id); this.save() }
+  deleteIt(id: number): void {
+    const previous = this.list
+    this.list = this.list.filter((p) => p.id !== id)
+    try { this.save() } catch (e) { this.list = previous; throw e }
+    this.openedOnes.delete(id)
+  }
   private save(): void { writeFileSync(this.file, JSON.stringify(this.list, null, 2)) }
 }

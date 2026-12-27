@@ -9,11 +9,12 @@
 // The layer is a small WebContentsView that, transparent, does not intercept clicks only while it is removed: so it is added only while a
 // link is under the cursor, and removed (removeChildView) right after; its size is fitted exactly to the text. If the cursor ended up where
 // the plate is, it moves to the right corner (as in Chrome), so as not to cover the link the user is aiming at.
-import { WebContentsView, ipcMain, screen, type BaseWindow, type WebContents } from 'electron'
+import { WebContentsView, screen, type BaseWindow, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { CH, type PlateText } from '../shared/ipc'
 import type { Tabs } from './tabs'
-import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
+import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const PRELIMINARY_HEIGHT = 34
 
@@ -40,7 +41,8 @@ export class AddressPlate {
     const was = tabList.onSelect
     tabList.onSelect = () => { was?.(); this.remove() }
     win.on('blur', () => this.remove())
-    ipcMain.on(CH.plateSize, (e, w: unknown, h: unknown) => { if (this.ownItem(e.sender) && Number.isFinite(w) && Number.isFinite(h)) this.size(Math.ceil(w as number), Math.ceil(h as number)) })
+    onWindowIpc(win, CH.plateSize, (e, w: unknown, h: unknown) => { if (this.ownItem(e.sender) && Number.isFinite(w) && Number.isFinite(h)) this.size(Math.ceil(w as number), Math.ceil(h as number)) })
+    onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.shown2 = false; this.last = null; destroyWindowView(win, v) })
   }
   private ownItem(wc: WebContents): boolean { return !!this.view && wc === this.view.webContents }
 

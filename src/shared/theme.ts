@@ -385,6 +385,21 @@ export const STEEL: Theme = {
   },
   motif: 'signs', settingsMotif: { signs: 180, minimum: 90 },
 }
+export const LIGHT: Theme = {
+  name: 'Light', author: 'Silas', version: '1.0',
+  tokens: {
+    background: '#f5f6f7', panel: '#ffffff', panelBottom: '#e7eaed', text: '#20252a',
+    steel: '#38414a', steelHi: '#505b66', chromeDark: '#242b32', chromeMedium: '#424d57',
+    chromeLight: '#606b76', glow: '#53616c', edge: '#65727e', danger: '#b52431',
+    p1: '#176bb5', p2: '#167359', p3: '#a34d12', p4: '#af3162', p5: '#6b43a2', p6: '#806500',
+    success: '#167359', attention: '#8a5300',
+  },
+  params: { radius: 0.3, edge: 'thin', glassAlpha: 0.04, withoutMotion: true },
+  motif: 'net', settingsMotif: { grid: false },
+}
+
+export const initialThemeName = (systemDark: boolean): string => systemDark ? STEEL.name : LIGHT.name
+
 export const GALAXY: Theme = {
   name: 'Galaxy', author: 'Silas', version: '1.0',
   tokens: {
@@ -456,4 +471,4 @@ export const BRIG: Theme = {
   backgroundPage: { file: 'bg-mercury.jpg', mode: 'cover', x: 9, y: 100, dim: 30, blur: 0, live: 0.9, horizon: 0.775, kx: 0.635, ky: 0.79, kr: 0.2, zoom: 0.3 },
   motif: 'net', settingsMotif: { grid: false },
 }
-export const BUILT_IN: Theme[] = [STEEL, GALAXY, TERMINAL, BRIG, SUPPER, SCHOOL_OF_ATHENS]
+export const BUILT_IN: Theme[] = [STEEL, GALAXY, TERMINAL, BRIG, SUPPER, SCHOOL_OF_ATHENS, LIGHT]

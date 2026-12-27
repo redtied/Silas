@@ -3,15 +3,17 @@
 // removeChildView on close (we do not hide it with css: a hidden view would keep intercepting clicks on the page).
 // Closes on: click outside, Esc, wheel, tab/profile change, window focus loss, resize. The set of items comes from the params of the context-menu
 // event: we show what relates to the click spot, not everything. The action is run by main on the WebContents where the click happened.
-import { WebContentsView, ipcMain, clipboard, dialog, type BaseWindow, type WebContents, type ContextMenuParams } from 'electron'
+import { WebContentsView, clipboard, dialog, type BaseWindow, type WebContents, type ContextMenuParams } from 'electron'
 import { join } from 'node:path'
 import { tr } from '../shared/i18n'
-import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
+import { destroyWindowView, layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import { CH, type ContextItem, type ContextState } from '../shared/ipc'
 import { SEARCH_ENGINES } from '../shared/search'
+import { offeredContextAction } from '../shared/ui-navigation'
 import type { Tabs } from './tabs'
 import type { Profiles } from './profiles'
 import type { Settings } from './settings'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const mp0 = (id: string, text: string, enabled = true): ContextItem => ({ id, text, enabled })
 const HAS_SCHEME = /^https?:\/\//i // links from a page can be opened only if http(s): javascript:, file:, data: are not allowed
@@ -39,10 +41,10 @@ export class ContextMenu {
   private targetTab: number | null = null // the menu is open on a right click of a tab: its id
 
   constructor(private win: BaseWindow, private tabList: Tabs, private profiles: Profiles, private settings: Settings, private external: ContextExternal) {
-    ipcMain.on(CH.ctxAction, (e, a: { id?: unknown; profile?: unknown }) => { if (this.ownItem(e.sender) && a && typeof a.id === 'string') this.action(a.id, typeof a.profile === 'number' ? a.profile : undefined) })
-    ipcMain.on(CH.ctxClose, (e) => { if (this.ownItem(e.sender)) this.close() })
+    onWindowIpc(win, CH.ctxAction, (e, a: { id?: unknown; profile?: unknown }) => { if (this.ownItem(e.sender) && a && typeof a.id === 'string') this.action(a.id, typeof a.profile === 'number' ? a.profile : undefined) })
+    onWindowIpc(win, CH.ctxClose, (e) => { if (this.ownItem(e.sender)) this.close() })
     // Right click on a tab in the strip: called by the header of THIS window (only it knows its own webContents)
-    ipcMain.on(CH.tabsMenuInfo, (e, uid: unknown, x: unknown, y: unknown) => {
+    onWindowIpc(win, CH.tabsMenuInfo, (e, uid: unknown, x: unknown, y: unknown) => {
       if (e.sender !== this.external.header() || !Number.isInteger(uid)) return
       this.showForTab(uid as number, Math.max(0, Math.round(Number(x) || 0)), Math.max(0, Math.round(Number(y) || 0)))
     })
@@ -52,6 +54,7 @@ export class ContextMenu {
     tabList.onSelect = () => { was?.(); this.close(false) }
     win.on('blur', () => this.close())
     win.on('resize', () => this.close())
+    onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.isOpen = false; this.target = null; this.targetTab = null; this.state = null; destroyWindowView(win, v) })
   }
 
   private ownItem(wc: WebContents): boolean { return !!this.view && wc === this.view.webContents }
@@ -70,7 +73,7 @@ export class ContextMenu {
   private layerFailure(destroy: boolean): void {
     if (!this.view) return
     const previous = this.isOpen, cc = this.target
-    this.isOpen = false; this.target = null
+    this.isOpen = false; this.target = null; this.targetTab = null; this.state = null
     removeLayer(this.win, this.view, destroy)
     if (destroy) { this.view = null; this.ready = false; this.watchdog = null }
     if (!previous) return
@@ -83,6 +86,7 @@ export class ContextMenu {
   show(wc: WebContents, p: ContextMenuParams): void {
     const isOurs = wc.getURL().startsWith('file:')
     if (isOurs && !p.isEditable) return // our pages have no context menu outside input fields
+    this.targetTab = null
     this.target = { wc, p }
     const { x, y } = this.inWindow(wc, p)
     this.state = { x, y, items: isOurs ? this.editItems(p) : this.items(wc, p), profiles: isOurs ? [] : this.otherProfiles() }
@@ -104,6 +108,7 @@ export class ContextMenu {
     const cc = this.target
     this.target = null
     this.targetTab = null
+    this.state = null
     if (returnFocus && cc && !cc.wc.isDestroyed()) cc.wc.focus(); else this.tabList.focus()
   }
 
@@ -207,6 +212,8 @@ export class ContextMenu {
 
   // An action on the page where the click happened. The target may have closed while the menu was open: then do nothing.
   private action(id: string, profile?: number): void {
+    if (!this.isOpen || !offeredContextAction(this.state, id, profile)) return
+    if (profile !== undefined && !this.profiles.find(profile)) return
     const cc = this.target
     if (this.targetTab !== null) { const vv = this.targetTab; this.close(); this.tabAction(id, vv, profile); return }
     this.close()

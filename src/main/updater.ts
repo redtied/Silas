@@ -15,6 +15,9 @@ import { renameLegacyKeys } from '../shared/legacy-keys'
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import type { Settings } from './settings'
+import { readBoundedText } from './read-bounded-response'
+
+const UPDATE_REPLY_LIMIT = 1024 * 1024
 
 declare const __SILAS_UPDATE_URL__: string
 
@@ -72,9 +75,11 @@ export class Update {
     this.lastOne = Date.now()
     const u = address()
     try {
-      const oo = await net.fetch(u, { method: 'GET', cache: 'no-store' })
-      if (!oo.ok) return null
-      const j = await oo.json() as { version?: unknown; address?: unknown; notes?: unknown; tag_name?: unknown; html_url?: unknown; body?: unknown }
+      const oo = await net.fetch(u, { method: 'GET', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.timeout(10_000) })
+      if (!oo.ok) { await oo.body?.cancel().catch(() => {}); return null }
+      const text = await readBoundedText(oo, UPDATE_REPLY_LIMIT)
+      if (text === null) return null
+      const j = JSON.parse(text) as { version?: unknown; address?: unknown; notes?: unknown; tag_name?: unknown; html_url?: unknown; body?: unknown }
       // We bring the GitHub answer (release tag v1.0.1, release page) to our form; the custom format as it was
       const fromGithub = typeof j.tag_name === 'string'
       const version = String(fromGithub ? String(j.tag_name).replace(/^v/i, '') : j.version ?? '').slice(0, 20)

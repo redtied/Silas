@@ -1,9 +1,9 @@
-﻿// Preload for EVERY tab. The fingerprint spoof is woven into the page here.
-// The spoof is JS-level only (we do not touch the engine): what cannot be overridden here we do not promise the user.
+import { START_PAGES, isTrustedFilePage } from '../shared/trusted-page'
+// Page preload for profile features.
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { CH, type StartApi } from '../shared/ipc'
-import type { Fingerprint } from '../shared/fingerprint'
-import { spoof, workerPrelude } from '../fingerprint/inject'
+import { restrictPageUaMetadata } from './privacy-ua'
+import { restrictDocumentReferrer } from './privacy-referrer'
 import { toJs } from '../shared/vjs'
 import { attachPasswords } from './passwords'
 import type { Theme } from '../shared/theme'
@@ -12,29 +12,19 @@ import { setLanguage } from '../shared/i18n'
 import { walletProvider } from './eip1193'
 import { solanaProvider } from './solana'
 import { attachRecorder } from './recorder'
+import { attachBlocker } from './blocker'
 
-// main puts the profile fingerprint into the process arguments (sync, no IPC race before the site's scripts).
-const arg = process.argv.find((a) => a.startsWith('--silas-fp='))
-if (arg) {
-  const fp: Fingerprint = JSON.parse(decodeURIComponent(arg.slice('--silas-fp='.length)))
-  // A one-time bridge "which permission was really granted" for the permissions.query spoof (inject.ts takes it and removes the name from window)
-  const bridge = '__' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  // The spoof's answers to the page's questions "what is allowed": events with random names on window, the answer is preventDefault (no property in window, no function)
-  // A synchronous request to main blocks the page while main is busy (a file write and so on), while a site may ask for permissions in a queue. The answer changes no
-  // more often than the user presses in the panel, so we hold it for a second: the page asks as often as it likes, and main no more than once a second.
-  let permissionsCache: { on2: number; value: Record<string, string> } | null = null
-  const states = (): Record<string, string> => {
-    const now = Date.now()
-    if (!permissionsCache || now - permissionsCache.on2 > 1000) permissionsCache = { on2: now, value: ipcRenderer.sendSync(CH.permissionsState) }
-    return permissionsCache.value
-  }
-  window.addEventListener(bridge + 'g', (e) => { if (states()[(e as CustomEvent).detail] === 'granted') e.preventDefault() })
-  window.addEventListener(bridge + 'd', (e) => { if (states()[(e as CustomEvent).detail] === 'denied') e.preventDefault() })
-  // .catch is needed: in a sandboxed iframe (sandbox without allow-scripts) executeJavaScript is rejected, and without a handler
-  // that is an unhandled promise rejection for each such frame. There is nothing to spoof there anyway: scripts do not run in the frame.
-  // A bench switch (never set for people): tells "the spoof breaks this site" from "the site does not work here for another reason"
-  if (process.env.SILAS_NO_SPOOF !== '1') webFrame.executeJavaScript(`(${spoof.toString()})(${toJs({ ...fp, permissionsBridge: bridge, workerPrelude: process.env.SILAS_NO_WORKER === '1' ? undefined : workerPrelude(fp), winFonts: (process.platform !== 'win32' || process.env.SILAS_FORCE_WINFONTS === '1') && !fp.fonts && !fp.ios && !fp.touch })})`).catch(() => {})
-  // The password manager only in profile tabs (the fingerprint in arguments exists only for them) and only in the MAIN frame:
+attachBlocker()
+
+const internalRootArg = process.argv.find(a => a.startsWith('--silas-internal-root='))
+let internalRoot = ''
+try { if (internalRootArg) internalRoot = decodeURIComponent(internalRootArg.slice('--silas-internal-root='.length)) } catch {}
+const onInternalPage = (names: readonly string[] = START_PAGES) => window === window.top && !!internalRoot && isTrustedFilePage(location.href, internalRoot, names)
+
+const profileTab = process.argv.includes("--silas-profile")
+if (profileTab) {
+  if (!onInternalPage()) { restrictPageUaMetadata(); restrictDocumentReferrer(ipcRenderer.sendSync(CH.privacyStrictState) === true) }
+  // The password manager is only in the main frame of profile tabs:
   // sign-in fields in a nested frame of a foreign domain do not belong to us, and the profile's password must not be filled there.
   if (window === window.top) attachPasswords(ipcRenderer, CH.passwordOffer, CH.passwordForPage, CH.passwordFillChannel, CH.passwordAskChoice, { focus2: CH.autofillFocus, hide: CH.autofillHide, page: CH.autofillPage, reply: CH.autofillReply })
 
@@ -57,7 +47,8 @@ if (arg) {
         .catch((oo: Error) => window.dispatchEvent(new CustomEvent(bridgeName + zz.uid, { detail: JSON.stringify({ error: { code: -32603, message: String(oo?.message ?? oo).slice(0, 200) } }) })))
     })
     // Events from the wallet (the account or network changed, the user unlinked the phone): the page must learn at once
-    ipcRenderer.on(CH.walletEventChannel, (_e, nameText: string, data: unknown) => {
+    ipcRenderer.on(CH.walletEventChannel, (_e, nameText: string, data: unknown, origin: unknown) => {
+      if (typeof origin !== 'string' || location.origin !== origin) return
       window.dispatchEvent(new CustomEvent(bridgeName + 'event', { detail: JSON.stringify({ nameText, data }) }))
     })
     webFrame.executeJavaScript(`(${walletProvider.toString()})(${toJs(bridgeName)}, ${toJs(begin.networkId || '0x1')}, ${toJs(begin.address || '')})`).catch(() => {})
@@ -69,7 +60,7 @@ if (arg) {
 // The interface language for OUR pages, before they start building labels (the settings section titles
 // are computed right at module load). We put nothing here for sites: an extra variable in window is a sign
 // by which the browser is recognized.
-if (location.protocol === 'file:' && location.pathname.includes('/startpage/')) {
+if (onInternalPage()) {
   const ya: string = ipcRenderer.sendSync(CH.languageSync)
   setLanguage(ya)
   webFrame.executeJavaScript(`window.__silasLanguage = ${JSON.stringify(ya)}`).catch(() => {})
@@ -130,8 +121,7 @@ if (location.protocol === 'chrome-extension:') {
 
 // The bridge goes ONLY to our internal pages (the start page and settings window). Ordinary sites are https, they cannot
 // navigate to file://, so a check by protocol and path is enough; we give sites no IPC.
-const OUR_PAGES = ['index.html', 'settings.html', 'profile.html', 'welcome.html', 'manager.html', 'choose.html', 'ai.html', 'ext.html', 'chat.html', 'wallet.html', 'autofill.html', 'address-tips.html', 'agent.html', 'check.html']
-if (location.protocol === 'file:' && OUR_PAGES.some((ss) => location.pathname.endsWith('/startpage/' + ss))) {
+if (onInternalPage(START_PAGES.filter(name => name !== 'error.html'))) {
   const api: StartApi = {
     profileSettings: (id) => ipcRenderer.send(CH.openProfileInfo, id),
     appSettings: (section) => ipcRenderer.send(CH.openAppInfo, section),
@@ -172,7 +162,7 @@ if (location.protocol === 'file:' && OUR_PAGES.some((ss) => location.pathname.en
     onWallet: (cb) => { ipcRenderer.on(CH.walletEventChannel, () => cb()) },
     language: () => ipcRenderer.sendSync(CH.languageSync),
     setLanguageCall: (ya) => ipcRenderer.invoke(CH.languageSet, ya),
-    devices: () => ipcRenderer.invoke(CH.devicesList),
+    devices: (refresh = false) => ipcRenderer.invoke(CH.devicesList, refresh === true),
     onDevices: (cb) => { ipcRenderer.on(CH.devicesUpdated, () => cb()) },
     kickDevice: (uid) => ipcRenderer.invoke(CH.deviceKick, uid),
     setDeviceName: (nameText) => ipcRenderer.invoke(CH.deviceName, nameText),
@@ -218,7 +208,7 @@ if (location.protocol === 'file:' && OUR_PAGES.some((ss) => location.pathname.en
     managerSleepCall: (id) => ipcRenderer.invoke(CH.managerSleep, id),
     managerSleepAllCall: () => ipcRenderer.invoke(CH.managerSleepAll),
     managerSleepBatchCall: (ids) => ipcRenderer.invoke(CH.managerSleepBatch, ids),
-    managerCheckIpCall: (ids) => ipcRenderer.invoke(CH.managerCheckIp, ids),
+    managerCheckIpCall: (ids,directIds) => ipcRenderer.invoke(CH.managerCheckIp, ids, directIds),
     managerGroupBatchCall: (ids, group) => ipcRenderer.invoke(CH.managerGroupBatch, ids, group),
     managerProxyBatchCall: (ids, libraryId) => ipcRenderer.invoke(CH.managerProxyBatch, ids, libraryId),
     managerDeleteBatchCall: (ids) => ipcRenderer.invoke(CH.managerDeleteBatch, ids),
@@ -329,13 +319,13 @@ if (location.protocol === 'file:' && OUR_PAGES.some((ss) => location.pathname.en
 }
 
 // The load error page: two buttons, it has nothing else
-if (location.protocol === 'file:' && location.pathname.endsWith('/startpage/error.html')) {
-  contextBridge.exposeInMainWorld('silasErr', { refresh: () => ipcRenderer.send(CH.errorRefresh), checkProxy: () => ipcRenderer.send(CH.proxyErrorMsg), exception: () => ipcRenderer.send(CH.errorException) })
+if (onInternalPage(['error.html'])) {
+  contextBridge.exposeInMainWorld('silasErr', { openExternal: () => ipcRenderer.invoke(CH.errorExternal), refresh: () => ipcRenderer.send(CH.errorRefresh), checkProxy: () => ipcRenderer.send(CH.proxyErrorMsg), exception: () => ipcRenderer.send(CH.errorException) })
 }
 
 // The theme is only for internal pages (not sites): we set variables on :root before the first frame and listen for changes.
 // The page reads the background motif via window.silasTheme (the start page and theme card previews in settings).
-if (location.protocol === 'file:' && location.pathname.includes('/startpage/')) {
+if (onInternalPage()) {
   let theme: Theme = ipcRenderer.sendSync(CH.themeSync)
   const mediaBase: string = ipcRenderer.sendSync(CH.themeMedia)
   const listeners: Array<(tt: Theme) => void> = []
@@ -349,12 +339,12 @@ if (location.protocol === 'file:' && location.pathname.includes('/startpage/')) 
   ipcRenderer.on(CH.windowActive, (_e, aa: boolean) => { for (const ss of activity) ss(!!aa) })
   contextBridge.exposeInMainWorld('silasTheme', {
     current: () => theme, onChangeCall: (cb: (tt: Theme) => void) => { listeners.push(cb) },
-    bytes: (file: string): Promise<Uint8Array | null> => (/^[A-Za-z0-9_-]{1,60}.(jpg|jpeg|png|webp)$/i.test(file) ? ipcRenderer.invoke(CH.themeBytes, file) : Promise.resolve(null)),
+    bytes: (file: string): Promise<Uint8Array | null> => (/^[A-Za-z0-9_-]{1,60}\.(jpg|jpeg|png|webp)$/i.test(file) ? ipcRenderer.invoke(CH.themeBytes, file) : Promise.resolve(null)),
     media: (file: string) => (/^[A-Za-z0-9_-]{1,60}\.[A-Za-z0-9]{2,4}$/.test(file) ? media + file : ''), onActivity: (cb: (aa: boolean) => void) => { activity.push(cb) },
   })
 }
 // The look (start page layout and the like) goes to internal pages: synchronously before the first frame and a subscription to changes
-if (location.protocol === 'file:' && location.pathname.includes('/startpage/')) {
+if (onInternalPage()) {
   let kind = ipcRenderer.sendSync(CH.lookSync)
   const sl: Array<(vv: unknown) => void> = []
   ipcRenderer.on(CH.kind, (_e, vv) => { kind = vv; for (const ss of sl) ss(vv) })

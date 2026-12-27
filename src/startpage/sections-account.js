@@ -11,7 +11,9 @@ const SECTION_ACCOUNT = {
     S.silas = await bridge.silasStateCall() // the number and replacement mode are reset by open() in settings.js: refresh() calls prepare() on every redraw
     // The device list answers AT ONCE with what is known and updates in the background: waiting for the network here is not allowed: the section
     // is drawn only after prepare(), and the settings layer is removed if the page is silent for more than three seconds.
-    try { S.devices = await bridge.devices() } catch { S.devices = null }
+    const refreshDevices = S.deviceRefresh === true
+    S.deviceRefresh = false
+    try { S.devices = await bridge.devices(refreshDevices) } catch { S.devices = null }
     // A fresh list came from the relays: redraw. We subscribe once for the page's lifetime
     if (!S.deviceSubscription) { S.deviceSubscription = true; bridge.onDevices(async () => { if (S.section === 'account') await refresh() }) }
   },
@@ -21,8 +23,8 @@ const SECTION_ACCOUNT = {
     const myColor = 'font-variant-numeric:tabular-nums;letter-spacing:.06em'
     const date = (ms) => new Date(ms).toLocaleDateString(window.__silasLanguage, { day: 'numeric', month: 'long', year: 'numeric' })
     const tooltip = (btn, text, initial) => { btn.textContent = text; setTimeout(() => { btn.textContent = initial }, 1500) }
-    const copyOut = (what) => button(tr('acc.new.copy'), async (e) => { await bridge.silasCopyCall(what); tooltip(e.currentTarget, tr('acc.new.copied'), tr('acc.new.copy')) }, 'choice')
-    const toFile = (what) => button(tr('acc.new.save'), async (e) => { if (await bridge.silasToFile(what) === 'ok') tooltip(e.currentTarget, tr('acc.new.saved'), tr('acc.new.save')) }, 'choice')
+    const copyOut = (what) => button(tr('acc.new.copy'), async (e) => { const target = e.currentTarget; await bridge.silasCopyCall(what); tooltip(target, tr('acc.new.copied'), tr('acc.new.copy')) }, 'choice')
+    const toFile = (what) => button(tr('acc.new.save'), async (e) => { const target = e.currentTarget; if (await bridge.silasToFile(what) === 'ok') tooltip(target, tr('acc.new.saved'), tr('acc.new.save')) }, 'choice')
 
     // ---- number change: warning -> new number + four digits
     if (S.replacement === 'warn') {
@@ -80,6 +82,7 @@ const SECTION_ACCOUNT = {
             await bridge.setDeviceName(S.deviceName2 !== undefined ? S.deviceName2 : dd.nameText)
             S.deviceName2 = undefined
             S.deviceStatus = tr('devs.renamed')
+            S.deviceRefresh = true
             await refresh()
           }, 'choice'))
         } else {

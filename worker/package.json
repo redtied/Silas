@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "silas-pay",
   "private": true,
   "description": "Pro purchase Worker: orders, cashier, key issuing",
@@ -12,6 +12,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5",
     "typescript": "^7",
-    "wrangler": "^4"
+    "wrangler": "4.171.0"
   }
 }

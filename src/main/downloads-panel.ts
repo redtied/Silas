@@ -1,8 +1,8 @@
 // Downloads panel: our own layer over the tab (like the profile menu): a transparent view over the whole window, the backdrop catches a click outside, removeChildView
 // on close. Shows the downloads of this window's ACTIVE profile. Opened by a header button, Ctrl+J, and by itself when a new download starts.
-import { WebContentsView, ipcMain, type BaseWindow, type WebContents } from 'electron'
+import { WebContentsView, ipcMain, type BaseWindow, type WebContents, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
-import { CH, type DownloadAction, type DownloadsState } from '../shared/ipc'
+import { CH, type DownloadAction, type DownloadsState, type DownloadScope } from '../shared/ipc'
 import type { Tabs } from './tabs'
 import { layerLeave, cancelLeave, Watchdog, removeLayer } from './layer'
 import type { Downloads } from './downloads'
@@ -11,6 +11,9 @@ export class DownloadsPanel {
   private view: WebContentsView | null = null
   private ready = false
   private isOpen = false
+  private generation = 0
+  private profileId = 0
+  private receive = (e: IpcMainEvent, a: DownloadAction, scope: DownloadScope) => { if (this.ownItem(e.sender)) void this.action(a, scope) }
   private watchdog: Watchdog | null = null
   // The panel opens itself ONCE per window session, on the first download. After that only the header button is highlighted: Chrome dropped showing it for
   // every file because the panel covers the page for every little thing. The highlight is cleared when the user opens the panel themselves.
@@ -18,7 +21,7 @@ export class DownloadsPanel {
   private newOnes = new Set<number>() // profiles with downloads the user has not seen yet
 
   constructor(private win: BaseWindow, private tabList: Tabs, private downloads: Downloads) {
-    ipcMain.on(CH.downloadsAction, (e, a: DownloadAction) => { if (this.ownItem(e.sender)) void this.action(a) })
+    ipcMain.on(CH.downloadsAction, this.receive)
     tabList.toggleDownloads = () => this.toggle()
     tabList.downloadsNew = (id) => this.newOnes.has(id)
     const was = tabList.onSelect
@@ -41,7 +44,7 @@ export class DownloadsPanel {
   private layerFailure(destroy: boolean): void {
     if (!this.view) return
     const previous = this.isOpen
-    this.isOpen = false
+    this.isOpen = false; this.generation++
     removeLayer(this.win, this.view, destroy)
     if (destroy) { this.view = null; this.ready = false; this.watchdog = null }
     if (previous) { this.tabList.focus(); this.tabList.onLayerFailure?.('downloads') }
@@ -51,7 +54,7 @@ export class DownloadsPanel {
   open(): void {
     this.view ??= this.createView()
     cancelLeave(this.view)
-    if (!this.isOpen) { this.isOpen = true; this.win.contentView.addChildView(this.view) } // last = on top of the tab
+    if (!this.isOpen) { this.isOpen = true; this.generation++; this.profileId = this.tabList.activeProfileId(); this.win.contentView.addChildView(this.view) } // last = on top of the tab
     this.already = true
     if (this.newOnes.delete(this.tabList.activeProfileId())) this.tabList.refreshState() // the user saw the list: no highlight needed
     this.layout()
@@ -61,7 +64,7 @@ export class DownloadsPanel {
   }
   close(returnFocus: boolean): void {
     if (!this.isOpen || !this.view) return
-    this.isOpen = false
+    this.isOpen = false; this.generation++
     this.watchdog?.detach()
     layerLeave(this.win, this.view, () => { if (returnFocus) this.tabList.focus() })
   }
@@ -82,15 +85,22 @@ export class DownloadsPanel {
   }
   private send(): void {
     const id = this.tabList.activeProfileId()
-    const s: DownloadsState = { list: this.downloads.list(id), folder: this.downloads.profileFolder(id), cleaning: this.downloads.clearOnExit(id) }
+    if (!this.isOpen || id !== this.profileId) return
+    const s: DownloadsState = { profileId:id, generation:this.generation, list: this.downloads.list(id), folder: this.downloads.profileFolder(id), cleaning: this.downloads.clearOnExit(id) }
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send(CH.downloadsState, s)
   }
-  private async action(a: DownloadAction): Promise<void> {
-    if (!a || typeof a !== 'object') return
+  private async action(a: DownloadAction, scope: DownloadScope): Promise<void> {
+    if (!a || typeof a !== 'object' || !this.isOpen || !scope || scope.generation!==this.generation || scope.profileId!==this.profileId || this.tabList.activeProfileId()!==this.profileId) return
     if (a.type === 'close') { this.close(true); return }
     if (a.type === 'cleanupOnExit') { await this.downloads.action(this.tabList.activeProfileId(), { type: 'cleanupOnExit', value: a.value === true }, this.win); return }
     if (!Number.isInteger(a.id)) return
     // The action is only on a download of this window's profile (the id comes from the page, we do not trust it)
-    await this.downloads.action(this.tabList.activeProfileId(), a, this.win)
+    await this.downloads.action(this.profileId, a, this.win)
+  }
+  destroy():void {
+    ipcMain.removeListener(CH.downloadsAction,this.receive)
+    this.isOpen=false;this.generation++
+    this.watchdog?.detach()
+    if(this.view){removeLayer(this.win,this.view,true);this.view=null}
   }
 }

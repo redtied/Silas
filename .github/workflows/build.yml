@@ -20,8 +20,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: node scripts/verify-release.mjs --version-only
       - run: npm run check
       - run: npm test
+      - run: node --test scripts/vendor-layout.test.cjs
 
   dependency-review:
     if: github.event_name == 'pull_request'
@@ -33,16 +35,58 @@ jobs:
         with:
           fail-on-severity: high
 
-  package:
+  wireproxy:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - name: Verify the official Go toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/go1.27.5.linux-amd64.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+          echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go1.27.5.linux-amd64.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/go1.27.5.linux-amd64.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          echo "GOROOT=$RUNNER_TEMP/go" >> "$GITHUB_ENV"
+      - run: node scripts/vendor-wireproxy.mjs --all
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wireproxy-Windows
+          path: |
+            vendor/wireproxy.exe
+            vendor/wireproxy-LICENSE.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wireproxy-Linux
+          path: |
+            vendor/wireproxy
+            vendor/wireproxy-LICENSE.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wireproxy-macOS
+          path: |
+            vendor/wireproxy-x64
+            vendor/wireproxy-arm64
+            vendor/wireproxy-LICENSE.txt
+          if-no-files-found: error
+
+  package:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, wireproxy]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, script: 'dist:win', artifacts: '' }
+          - { os: windows-latest, script: 'dist:win', artifacts: "release/*-win-x64-setup.exe\nrelease/*-win-x64-portable.exe" }
           - { os: macos-latest, script: 'dist:mac', artifacts: 'release/*.dmg' }
-          - { os: ubuntu-latest, script: 'dist:linux', artifacts: "release/*.AppImage\nrelease/*.deb" }
+          - { os: ubuntu-latest, script: 'dist:linux', artifacts: "release/*.AppImage\nrelease/*.AppImage.zsync\nrelease/*.deb" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -50,8 +94,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      # The VPN helper (wireproxy) for this system, downloaded from the official release and checked by sha256.
-      - run: npm run vendor
+      - if: runner.os == 'Windows'
+        run: npm ci --prefix installer
+      # Only accept a verified helper from the reference Linux build for this workflow.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: 'wireproxy-${{ runner.os }}', path: vendor }
+      - if: runner.os == 'Linux'
+        run: chmod +x vendor/wireproxy
+      - if: runner.os == 'macOS'
+        run: chmod +x vendor/wireproxy-x64 vendor/wireproxy-arm64
+      - run: node scripts/vendor-wireproxy.mjs --verify-only
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsync binutils xvfb xauth
       # The tail of the build log goes into a public annotation when the build fails: the full log needs a sign-in to GitHub, and the cause must be visible to everyone.
       - shell: bash
         run: |
@@ -70,22 +124,66 @@ jobs:
           SILAS_WC_PROJECT: ${{ vars.SILAS_WC_PROJECT }}
           SILAS_UPDATE_URL: ${{ vars.SILAS_UPDATE_URL }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - if: matrix.artifacts != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - run: node scripts/verify-release.mjs ${{ runner.os }}
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-windows-setup.ps1
+      - if: runner.os == 'Windows'
+        run: npm run check:portable-native
+      - if: runner.os == 'Windows'
+        run: npm run check:privacy
+      - if: runner.os == 'Windows'
+        run: npm run check:vpn
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          # Inspect the actual release archives, not just electron-builder's intermediate folder.
+          root="$PWD"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          (cd "$scratch" && "$root/release/Silas-$version-x86_64.AppImage" --appimage-extract >/dev/null)
+          dpkg-deb -x "$root/release/Silas-$version-linux-amd64.deb" "$scratch/deb"
+          node scripts/check-packaged-content.mjs "$scratch/squashfs-root" dist vendor
+          node scripts/check-packaged-content.mjs "$scratch/deb/opt/Silas" dist vendor
+          sudo apt-get install -y "./release/Silas-$version-linux-amd64.deb"
+          SILAS_DEB_INSTALLED=1 xvfb-run -a node scripts/check-linux-smoke.mjs
+      - if: runner.os == 'macOS'
+        run: bash scripts/check-mac-images.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: silas-${{ runner.os }}
           path: ${{ matrix.artifacts }}
           if-no-files-found: error
 
+  mac-native-smoke:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64 }
+          - { os: macos-15, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: silas-macOS, path: release }
+      - run: bash scripts/check-mac-smoke.sh ${{ matrix.arch }}
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
-    needs: package
+    needs: [package, mac-native-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { path: dist, merge-multiple: true }
+        with: { path: dist, pattern: 'silas-*', merge-multiple: true }
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*

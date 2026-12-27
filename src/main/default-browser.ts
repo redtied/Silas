@@ -1,22 +1,30 @@
 // Registers Silas in the Windows list of browsers (Settings -> Apps -> Default apps), so that it can be chosen for http/https and .html.
 // Windows 10/11 do not let a program make ITSELF the default (the choice is the user's, on purpose), but a program can appear in the list:
-// that is what this does. Per-user keys (HKCU): no administrator rights. Idempotent: the keys are rewritten only when the program path changed
-// (the installer folder, a portable copy), which is remembered in a small marker file.
+// Registration uses per-user keys and is refreshed when the stored values differ.
 import { app } from 'electron'
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { markPath, portableEnabled } from './portable'
 
-const run = (args: string[]): Promise<void> => new Promise((resolve) => execFile('reg', args, { windowsHide: true }, () => resolve()))
+const run = (args: string[]): Promise<string> => new Promise((resolve, reject) => execFile('reg.exe', args, { windowsHide: true }, (error, stdout) => error ? reject(error) : resolve(stdout)))
+
+// An explicit data directory is a separate instance, not the user's installed browser.
+export function hasExplicitUserDataDir(args: readonly string[]): boolean {
+  return args.some(arg => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='))
+}
 
 export async function registerAsBrowser(): Promise<void> {
-  if (process.platform !== 'win32' || !app.isPackaged) return
+  if (process.platform !== 'win32' || !app.isPackaged || portableEnabled() || hasExplicitUserDataDir(process.argv) || existsSync(markPath())) return
   const exe = process.execPath
-  const marker = join(app.getPath('userData'), 'browser-registered.txt')
-  try { if (existsSync(marker) && readFileSync(marker, 'utf8') === exe) return } catch { /* write again */ }
   const open = `"${exe}" "%1"`
   const cap = 'HKCU\\Software\\Clients\\StartMenuInternet\\Silas'
-  const set = (key: string, name: string | null, value: string): Promise<void> => run(['add', key, ...(name === null ? ['/ve'] : ['/v', name]), '/d', value, '/f'])
+  const set = async (key: string, name: string | null, value: string): Promise<void> => {
+    const field = name === null ? ['/ve'] : ['/v', name]
+    const existing = await run(['query', key, ...field]).catch(() => '')
+    const current = /^\s+.+?\s+REG_SZ(?:[ \t]+([^\r\n]*))?\r?$/m.exec(existing)
+    if (current && (current[1] ?? '') === value) return
+    await run(['add', key, ...field, '/d', value, '/f'])
+  }
   const jobs: Array<[string, string | null, string]> = [
     ['HKCU\\Software\\Classes\\SilasURL', null, 'Silas URL'], ['HKCU\\Software\\Classes\\SilasURL', 'URL Protocol', ''],
     ['HKCU\\Software\\Classes\\SilasURL\\DefaultIcon', null, `"${exe}",0`], ['HKCU\\Software\\Classes\\SilasURL\\shell\\open\\command', null, open],
@@ -30,5 +38,4 @@ export async function registerAsBrowser(): Promise<void> {
     ['HKCU\\Software\\RegisteredApplications', 'Silas', 'Software\\Clients\\StartMenuInternet\\Silas\\Capabilities'],
   ]
   for (const [k, n, v] of jobs) await set(k, n, v)
-  try { writeFileSync(marker, exe) } catch { /* it will be redone next start: harmless */ }
 }

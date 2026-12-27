@@ -1,3 +1,4 @@
+import { INTERNAL_PAGE_ARG, isTrustedStartURL } from './internal-page'
 // Claude and GPT panel to the right of the page. The main decision, and it's the owner's: NO API keys. The user signs in to claude.ai
 // or chatgpt.com exactly as in Chrome, with their own login, in the partition of THEIR profile. So:
 //   - we don't front tokens or pay for them (on this budget it can't be otherwise);
@@ -11,13 +12,14 @@
 // Width is three presets, not dragging the edge. There is nothing to drag the panel border with: as soon as the cursor leaves
 // our header for the site page, events go to the site, not to us. Honest buttons beat a handle that slips away.
 import { sharedAgent } from './agent'
-import { WebContentsView, ipcMain, clipboard, type BaseWindow, type IpcMainEvent } from 'electron'
+import { WebContentsView, clipboard, type BaseWindow, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { toJs } from '../shared/vjs'
 import { CH, type AiService, type AiPanelState } from '../shared/ipc'
 import type { Tabs } from './tabs'
 import type { Settings } from './settings'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const PAGES_FOLDER = pathToFileURL(join(__dirname, '../startpage')).href + '/'
 export const AI_ADDRESS: Record<AiService, string> = { claude: 'https://claude.ai/new', gpt: 'https://chatgpt.com/', agent: '' }
@@ -72,8 +74,10 @@ export class AiPanel {
   private site: WebContentsView | null = null
   private siteProfile = -1 // which profile the site was started for: the partition of a ready view cannot be changed
   private opened = false
+  private featureGeneration = 0
   private service: AiService
   private widthPx: number
+  private preparingProfile = -1
   private preparing = false // while the site is starting up, a second press must not start a second one
   private unloadTimer: NodeJS.Timeout | null = null // a closed panel releases the site not at once but after a delay
   private links2: string[] = [] // links found in the reply: shown as buttons, opened only on the user's click
@@ -86,10 +90,10 @@ export class AiPanel {
 
     // Channels are shared by all windows, so we take only calls from the header of OUR panel
     const ownOne = (e: IpcMainEvent) => !!this.header && e.sender === this.header.webContents
-    ipcMain.on(CH.aiClose, (e) => { if (ownOne(e)) this.close() })
+    onWindowIpc(win, CH.aiClose, (e) => { if (ownOne(e)) this.close() })
     // The panel header expands for a second row (links from the reply). The page computes the height itself: only it knows
     // how many rows came out. Without this the view stayed 38 px and the links were cut off, spilling in scraps onto the site.
-    ipcMain.on(CH.aiHeight, (e, px: unknown) => {
+    onWindowIpc(win, CH.aiHeight, (e, px: unknown) => {
       if (!ownOne(e) || typeof px !== 'number' || !Number.isFinite(px)) return
       const nn = Math.max(HEADER_PANEL_HEIGHT, Math.min(MAX_HEADER_PANEL, Math.round(px)))
       if (nn === this.headerHeight) return
@@ -97,11 +101,11 @@ export class AiPanel {
       console.log('[AI panel] the header became', nn, 'px (a second row with links)')
       this.layout()
     })
-    ipcMain.on(CH.aiService, (e, ss: unknown) => { if (ownOne(e) && (ss === 'claude' || ss === 'gpt' || ss === 'agent')) void this.setService(ss) })
-    ipcMain.on(CH.aiRefresh, (e) => { if (ownOne(e)) this.site?.webContents.reload() })
-    ipcMain.on(CH.aiWider, (e) => { if (ownOne(e)) this.nextWidth() })
-    ipcMain.on(CH.aiToTab, (e) => {
-      if (!ownOne(e)) return
+    onWindowIpc(win, CH.aiService, (e, ss: unknown) => { if (ownOne(e) && (ss === 'claude' || ss === 'gpt' || ss === 'agent')) void this.setService(ss) })
+    onWindowIpc(win, CH.aiRefresh, (e) => { if (ownOne(e)) this.site?.webContents.reload() })
+    onWindowIpc(win, CH.aiWider, (e) => { if (ownOne(e)) this.nextWidth() })
+    onWindowIpc(win, CH.aiToTab, (e) => {
+      if (!ownOne(e) || !this.currentSite()) return
       const url = this.site?.webContents.getURL()
       if (url && /^https?:/.test(url)) this.tabList.create(url)
       this.close()
@@ -117,12 +121,12 @@ export class AiPanel {
     // clicked themselves. The site initiates nothing.
     // ADDENDUM 2026-12-04: the semi-automatic "snapshot for the agent" / "run the reply". The principle is the same, the user decides: they send the snapshot to the chat,
     // the reply is applied only by their button, risky clicks and passwords from chat are never run (see agent.ts -> runFromChat).
-    ipcMain.on(CH.aiFromPage, (e) => { if (ownOne(e)) void this.takeFromPage() })
-    ipcMain.on(CH.aiLinks, (e) => { if (ownOne(e)) void this.collectLinks() })
-    ipcMain.on(CH.aiAgentSnapshot, (e) => { if (ownOne(e)) void this.agentSnapshotCall() })
-    ipcMain.on(CH.aiAgentPerform, (e) => { if (ownOne(e)) void this.agentPerformCall() })
-    ipcMain.on(CH.aiOpen, (e, url: unknown) => {
-      if (!ownOne(e) || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return
+    onWindowIpc(win, CH.aiFromPage, (e) => { if (ownOne(e)) void this.takeFromPage() })
+    onWindowIpc(win, CH.aiLinks, (e) => { if (ownOne(e)) void this.collectLinks() })
+    onWindowIpc(win, CH.aiAgentSnapshot, (e) => { if (ownOne(e) && this.settings.enabled('agent')) void this.agentSnapshotCall() })
+    onWindowIpc(win, CH.aiAgentPerform, (e) => { if (ownOne(e) && this.settings.enabled('agent')) void this.agentPerformCall() })
+    onWindowIpc(win, CH.aiOpen, (e, url: unknown) => {
+      if (!ownOne(e) || !this.currentSite() || typeof url !== 'string' || !/^https?:\/\//i.test(url) || !this.links2.includes(url)) return
       // Open in a tab of the SAME profile: the panel lives in its partition, and a link from chat must not drag
       // the user into another profile
       this.tabList.create(url)
@@ -130,6 +134,9 @@ export class AiPanel {
     // Switching tabs puts overlays back on top; the panel must also stay on top (it is a neighbor of the page, but views
     // stack in the order they were added)
     tabList.toTop.push(() => { if (this.opened) this.toTop() })
+    const previousSelect=tabList.onSelect
+    tabList.onSelect=()=>{previousSelect?.();if(this.site)sharedAgent?.cancelChatFor(this.site.webContents)}
+    onWindowDispose(win, () => { this.destroy() })
   }
 
   /**
@@ -138,18 +145,37 @@ export class AiPanel {
    * found (the site was redesigned), the text goes to the clipboard and the user pastes it by hand: losing it silently
    * is not allowed, and guessing someone else's markup forever won't work.
    */
+  private currentSite(): WebContentsView | null {
+    return this.opened&&this.site&&this.siteProfile===this.tabList.profileForPanel()&&!this.site.webContents.isDestroyed()?this.site:null
+  }
+  private sameBoundary(site:WebContentsView,generation:number,wc?:Electron.WebContents):boolean {
+    return this.featureGeneration===generation&&this.currentSite()===site&&(!wc||(this.tabList.currentForPanel()===wc&&!wc.isDestroyed()))
+  }
+  /** Profile switches and edits invalidate both a pending open and the old site. */
+  invalidateProfile(id?:number):void {
+    if(id!==undefined&&this.siteProfile!==id&&this.preparingProfile!==id)return
+    this.featureGeneration++
+    const old=this.site?.webContents
+    if(old)sharedAgent?.cancelChatFor(old)
+    this.close();this.cancelUnload();this.detachSite();this.links2=[]
+    if(this.header){try{this.win.contentView.removeChildView(this.header);this.header.webContents.close()}catch{};this.header=null}
+  }
   private async takeFromPage(): Promise<void> {
-    const wc = this.tabList.currentForPanel()
-    if (!wc || !this.site) { this.say('ai.noPage'); return }
+    const wc = this.tabList.currentForPanel(),site=this.currentSite(),generation=this.featureGeneration
+    if (!wc || !site) { this.say('ai.noPage'); return }
     const url = wc.getURL()
     if (!/^https?:/i.test(url)) { this.say('ai.noPage'); return }
     let selected = ''
     try { selected = String(await wc.executeJavaScript('String(getSelection ? getSelection() : "").slice(0, 4000)', true) ?? '') } catch { /* the page did not answer: we make do with the address */ }
-    const text = [wc.getTitle(), url, selected.trim()].filter(Boolean).join('\n')
+    if(!this.sameBoundary(site,generation,wc)||wc.getURL()!==url)return
+    // Do not automatically hand query strings, fragments or URL credentials to a chat.
+    const share=new URL(url);share.username='';share.password='';share.search='';share.hash=''
+    const text = [wc.getTitle(), share.href, selected.trim()].filter(Boolean).join('\n')
     let inserted = false
     try {
-      inserted = Boolean(await this.site.webContents.executeJavaScript(`(${pasteToChat.toString()})(${toJs(text)})`, true))
+      inserted = Boolean(await site.webContents.executeJavaScript(`(${pasteToChat.toString()})(${toJs(text)})`, true))
     } catch { inserted = false }
+    if(!this.sameBoundary(site,generation,wc))return
     if (inserted) { this.say('ai.sent'); return }
     clipboard.writeText(text)
     this.say('ai.copied')
@@ -161,12 +187,14 @@ export class AiPanel {
    * it is someone else's page, and the decision to "open" belongs to the user.
    */
   private async collectLinks(): Promise<void> {
-    if (!this.site) { this.say('ai.noLinks'); return }
+    const site=this.currentSite(),generation=this.featureGeneration
+    if (!site) { this.say('ai.noLinks'); return }
     let links2: string[] = []
     try {
-      const rr = await this.site.webContents.executeJavaScript(`(${collectFromPage.toString()})()`, true)
+      const rr = await site.webContents.executeJavaScript(`(${collectFromPage.toString()})()`, true)
       if (Array.isArray(rr)) links2 = rr.filter((x): x is string => typeof x === 'string' && /^https?:\/\//i.test(x)).slice(0, 12)
     } catch { links2 = [] }
+    if(!this.sameBoundary(site,generation))return
     this.links2 = links2
     this.sendState()
     if (!links2.length) this.say('ai.noLinks')
@@ -174,12 +202,15 @@ export class AiPanel {
 
   /** "Snapshot for the agent": put a numbered snapshot of the active page with an instruction into the chat field. The user sends it. */
   private async agentSnapshotCall(): Promise<void> {
-    const wc = this.tabList.currentForPanel()
-    if (!wc || !this.site || !sharedAgent || !/^https?:/i.test(wc.getURL())) { this.say('ai.noPage'); return }
-    const text = await sharedAgent.snapshotForChat(wc)
+    const wc=this.tabList.currentForPanel(),site=this.currentSite(),generation=this.featureGeneration
+    if(!wc||!site||!sharedAgent||!/^https?:/i.test(wc.getURL())){this.say('ai.noPage');return}
+    const current=()=>this.sameBoundary(site,generation,wc)
+    const text=await sharedAgent.snapshotForChat(wc,site.webContents,current)
+    if(!current())return
     if (!text) { this.say('ai.noPage'); return }
     let inserted = false
-    try { inserted = Boolean(await this.site.webContents.executeJavaScript(`(${pasteToChat.toString()})(${toJs(text)})`, true)) } catch { inserted = false }
+    try { inserted = Boolean(await site.webContents.executeJavaScript(`(${pasteToChat.toString()})(${toJs(text)})`, true)) } catch { inserted = false }
+    if(!current())return
     if (inserted) { this.say('ai.agentSent'); return }
     clipboard.writeText(text)
     this.say('ai.copied')
@@ -187,11 +218,14 @@ export class AiPanel {
 
   /** "Run the reply": read the last chat reply, take the "SILAS: ..." lines and run them in the active page. The decision is the user's button. */
   private async agentPerformCall(): Promise<void> {
-    const wc = this.tabList.currentForPanel()
-    if (!wc || !this.site || !sharedAgent) { this.say('ai.noPage'); return }
-    let text = ''
-    try { text = String(await this.site.webContents.executeJavaScript('document.body ? document.body.innerText.slice(-12000) : ""', true) ?? '') } catch { text = '' }
-    const rr = await sharedAgent.performFromChat(wc, text)
+    const wc=this.tabList.currentForPanel(),site=this.currentSite(),generation=this.featureGeneration
+    if(!wc||!site||!sharedAgent){this.say('ai.noPage');return}
+    const current=()=>this.sameBoundary(site,generation,wc)
+    let text=''
+    try{text=String(await site.webContents.executeJavaScript('document.body ? document.body.innerText.slice(-12000) : ""',true)??'')}catch{}
+    if(!current())return
+    const rr=await sharedAgent.performFromChat(wc,text,site.webContents,current)
+    if(!current())return
     this.say(rr.executed + rr.skipped === 0 ? 'ai.agentNone' : rr.skipped ? 'ai.agentSkipped' : 'ai.agentDone')
   }
 
@@ -204,7 +238,13 @@ export class AiPanel {
   async toggle(): Promise<void> { if (this.opened) this.close(); else await this.open() }
 
   async open(service?: AiService): Promise<void> {
+    const next = service ?? (this.settings.enabled(this.service) ? this.service : this.services()[0])
+    if (!next || !this.settings.enabled(next)) return
+    service = next
     if (this.preparing) return
+    const generation = this.featureGeneration,profile=this.tabList.profileForPanel()
+    if(profile<=0)return
+    this.preparingProfile=profile
     this.cancelUnload() // the panel is needed again: reset the unload timer
     if (service && service !== this.service) { this.service = service; this.remember(); if (this.site) { this.detachSite() } }
     // The profile changed since last time: bring the site up again, the partition (and so sign-in and cookies) of a view is immutable
@@ -216,8 +256,9 @@ export class AiPanel {
         // The agent is our page (startpage/agent.html), not a foreign site: an ordinary partition, it does not go out by itself
         const v = this.service === 'agent' ? this.createAgent() : await this.tabList.viewForPanel(AI_ADDRESS[this.service])
         if (!v) return // without a profile and without a sign-in by number we don't bring the panel up: that would be network traffic on behalf of who knows whom
+        if (generation !== this.featureGeneration || profile!==this.tabList.profileForPanel() || !this.settings.enabled(this.service)) { v.webContents.close(); return }
         this.site = v
-        this.siteProfile = this.tabList.profileForPanel()
+        this.siteProfile = profile
       }
       this.opened = true
       this.toTop()
@@ -225,11 +266,12 @@ export class AiPanel {
       this.tabList.setRightInset(this.widthPx)
       this.sendState()
       this.site.webContents.focus()
-    } finally { this.preparing = false }
+    } finally { this.preparing = false;this.preparingProfile=-1 }
   }
 
   close(): void {
     if (!this.opened) return
+    if(this.site)sharedAgent?.cancelChatFor(this.site.webContents)
     this.opened = false
     for (const v of [this.header, this.site]) if (v) { try { this.win.contentView.removeChildView(v) } catch { /* was not in the window */ } }
     // We do NOT destroy the site at once: the user closed the panel for a minute, and reloading the AI chat means losing it.
@@ -238,6 +280,18 @@ export class AiPanel {
     this.startUpload()
     this.tabList.setRightInset(0)
     this.tabList.focus()
+  }
+
+  private services(): AiService[] { return (['claude', 'gpt', 'agent'] as const).filter((id) => this.settings.enabled(id)) }
+
+  featuresChanged(): void {
+    if (!this.settings.enabled(this.service)) {
+      this.featureGeneration++
+      this.close()
+      this.cancelUnload()
+      this.detachSite()
+    }
+    this.sendState()
   }
 
   /** How long a closed panel keeps the site in memory: we take the tab sleep timeout, a closed panel is the same background page. */
@@ -251,6 +305,8 @@ export class AiPanel {
 
   /** The window closes: destroy both views, otherwise they stay alive without a window. */
   destroy(): void {
+    this.featureGeneration++
+    if(this.site)sharedAgent?.cancelChatFor(this.site.webContents)
     this.cancelUnload()
     this.opened = false
     for (const v of [this.header, this.site]) { try { v?.webContents.close() } catch { /* already */ } }
@@ -259,7 +315,7 @@ export class AiPanel {
 
   private createAgent(): WebContentsView | null {
     if (this.tabList.profileForPanel() <= 0) return null // without a profile the agent has nothing to browse with and nothing to answer for the network
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.webContents.on('will-navigate', (e) => e.preventDefault())
     v.webContents.loadFile(join(__dirname, '../startpage/agent.html')).catch(() => {})
     return v
@@ -268,12 +324,14 @@ export class AiPanel {
   private detachSite(): void {
     if (!this.site) return
     try { this.win.contentView.removeChildView(this.site) } catch { /* was not in the window */ }
+    sharedAgent?.cancelChatFor(this.site.webContents)
     try { this.site.webContents.close() } catch { /* already */ }
     this.site = null
     this.siteProfile = -1
   }
 
   private async setService(ss: AiService): Promise<void> {
+    if (!this.settings.enabled(ss)) return
     if (ss === this.service) return
     this.service = ss
     this.remember()
@@ -294,10 +352,10 @@ export class AiPanel {
   private remember(): void { this.settings.set({ aiPanel: { service: this.service, widthPx: this.widthPx } }) }
 
   private createHeader(): WebContentsView {
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000')
     // The panel header is one page of ours and goes nowhere (the site itself lives in the neighbor view, with the profile's partition)
-    v.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault() })
+    v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('did-finish-load', () => this.sendState())
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
     v.webContents.loadFile(join(__dirname, '../startpage/ai.html')).catch(() => {})
@@ -320,7 +378,7 @@ export class AiPanel {
   }
 
   private sendState(): void {
-    const ss: AiPanelState = { service: this.service, widthPx: this.widthPx, address: this.site?.webContents.getURL() ?? '', links2: this.links2 }
+    const ss: AiPanelState = { service: this.service, services: this.services(), widthPx: this.widthPx, address: this.site?.webContents.getURL() ?? '', links2: this.links2 }
     if (this.header && !this.header.webContents.isDestroyed()) this.header.webContents.send(CH.aiState, ss)
   }
 }

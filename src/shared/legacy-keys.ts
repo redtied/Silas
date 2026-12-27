@@ -3891,9 +3891,10 @@ export function renameLegacyKeys<T = any>(value: unknown): T {
     const out: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       const name = Object.prototype.hasOwnProperty.call(LEGACY_KEYS, key) ? LEGACY_KEYS[key] : key
+      if (name === "__proto__" || name === "constructor" || name === "prototype") continue
       let next: unknown = renameLegacyKeys(item)
       if (LEGACY_VALUE_FIELDS.has(name)) next = renameLegacyValue(next)
-      out[name] = next
+      Object.defineProperty(out, name, { value: next, enumerable: true, writable: true, configurable: true })
     }
     return out as T
   }

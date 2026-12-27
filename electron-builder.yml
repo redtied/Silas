@@ -22,7 +22,6 @@ directories:
 # What goes into the app. A whitelist, not "everything except": so a random new file in the root does not ship to people.
 files:
   - dist/**/*
-  - assets/fonts/*
   - assets/backgrounds/*.jpg # pictures of built-in themes (public domain), see themes.ts: bringBackgrounds
   - package.json
   - '!**/*.map' # code maps are needed only by us
@@ -32,7 +31,13 @@ files:
   - '!node_modules/**/*.{ts,cts,mts,map,flow}'
   - '!node_modules/**/*.min.js.map'
 
-afterPack: scripts/after-pack.cjs # ad-hoc signature for the macOS app (see the script)
+afterSign: scripts/after-pack.cjs # final macOS ad-hoc signature, after Electron fuses
+
+# Native Chromium cookie encryption for release builds. Existing databases migrate
+# on write; do not reopen them in older binaries once this is enabled.
+electronFuses:
+  enableCookieEncryption: true
+
 
 asar: true # the app as one app.asar file: both more compact and no source lying in the program folder
 
@@ -41,17 +46,21 @@ asar: true # the app as one app.asar file: both more compact and no source lying
 extraResources:
   - from: vendor
     to: vendor
-    filter: ['**/*']
+    filter: ['wireproxy', 'wireproxy.exe', 'wireproxy-x64', 'wireproxy-arm64', 'wireproxy-LICENSE.txt']
 
-# Windows: the app folder (release/win-unpacked). The installer for Windows is a separate small wizard that unpacks this folder; it is not part of this repository.
+# Portable is produced by electron-builder; the branded Tauri setup uses the unpacked application.
 win:
   icon: build/icon.ico
   target:
-    - target: dir
+    - target: portable
       arch: [x64]
 
-# macOS: a dmg for both Intel and Apple Silicon. There is no Apple signing yet ($99 a year): the app is unsigned, so Gatekeeper shows
-# "cannot be opened": right click -> Open once. This is honestly written in the README; saying "signed" would be lying.
+
+portable:
+  artifactName: Silas-${version}-win-x64-portable.${ext}
+
+# macOS: DMG for Intel and Apple Silicon. The final app has an ad-hoc signature, not a Developer ID or notarization.
+# Install.txt explains per-app approval and verification if a download will not open.
 mac:
   icon: build/icon.png
   category: public.app-category.productivity
@@ -66,20 +75,55 @@ mac:
 linux:
   icon: build/icon.png
   category: Network
-  maintainer: Silas
+  maintainer: Silas <noreply@users.noreply.github.com>
+  syncDesktopName: true
   target:
     - target: AppImage
       arch: [x64]
     - target: deb
       arch: [x64]
-  artifactName: Silas-${version}-linux-${arch}.${ext}
+# The static runtime avoids the old dynamically linked FUSE2 runtime.
+toolsets:
+  appimage: '1.0.3'
+
+appImage:
+  artifactName: Silas-${version}-x86_64.${ext}
+
+deb:
+  artifactName: Silas-${version}-linux-amd64.${ext}
+  # Explicit runtime libraries from the packaged Chromium ELF; retain Electron Builder defaults.
+  depends:
+    - 'libc6 (>= 2.25)'
+    - 'libgtk-3-0 | libgtk-3-0t64'
+    - libnotify4
+    - libnss3
+    - libnspr4
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - 'libatspi2.0-0 | libatspi2.0-0t64'
+    - libuuid1
+    - libsecret-1-0
+    - libgbm1
+    - 'libasound2 | libasound2t64'
+    - 'libcups2 | libcups2t64'
+    - libxcomposite1
+    - libxdamage1
+    - libxfixes3
+    - libxrandr2
+    - libxkbcommon0
+    - libudev1
+    - libxcb1
+    - libexpat1
+    - libdbus-1-3
 
 # The macOS disk image: a styled window (our background with the arrow), the app on the left, the Applications folder on the right.
 dmg:
   title: Silas
   background: build/dmg-background.png
-  iconSize: 112
+  iconSize: 92
   window: { width: 660, height: 420 }
   contents:
     - { x: 180, y: 215, type: file }
     - { x: 480, y: 215, type: link, path: /Applications }
+    - { x: 330, y: 309, type: file, path: build/Install.txt }

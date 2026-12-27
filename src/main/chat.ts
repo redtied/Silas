@@ -65,8 +65,10 @@ export class Chat {
   private returns = new Map<string, NodeJS.Timeout>() // deferred reconnects per relay
   private dropouts = new Map<string, number>() // how many times in a row this relay dropped: the pause depends on it
   private wantLink = false // the user opened the chat: keep the connection and come back after drops
+  private availabilityTimer: NodeJS.Timeout | null = null
   private enqueue = writeQueue('chat.bin')
   onChange: (() => void) | null = null
+  enabled: () => boolean = () => true
 
   available(): boolean { return vaultAvailable() }
 
@@ -237,6 +239,7 @@ export class Chat {
   }
 
   async submit(text: unknown, to?: unknown): Promise<{ ok: true } | { error: string }> {
+    if (!this.enabled()) return { error: tr('features.disabled') }
     const tt = String(text ?? '').slice(0, MAX_TEXT)
     const target = to !== undefined && String(to ?? '') ? pubFromInput(to) : this.activeOne
     if (!this.isPrivate) return { error: tr('m.chat.createKeyFirst') }
@@ -269,25 +272,32 @@ export class Chat {
 
   /** Connect to relays and subscribe to our own correspondence. Called on entering the chat, not at startup. */
   async connect(): Promise<void> {
-    if (!this.isPrivate) return
+    if (!this.enabled() || !this.isPrivate) return
     this.wantLink = true
+    if (!this.availabilityTimer) {
+      this.availabilityTimer = setInterval(() => { if (!this.enabled()) this.turnOff() }, 1000)
+      this.availabilityTimer.unref?.()
+    }
     for (const address of this.relays) this.raise(address)
   }
 
   private raise(address: string): void {
-    if (!this.isPrivate || !this.wantLink || this.connections.has(address)) return
+    if (!this.enabled() || !this.isPrivate || !this.wantLink || this.connections.has(address)) return
     try {
       const ws = new WebSocket(address)
       this.connections.set(address, ws)
+      const current = () => this.connections.get(address) === ws
+      const allowed = () => current() && this.wantLink && this.enabled()
       ws.onopen = () => {
+        if (!allowed()) { try { ws.close() } catch { /* already closed */ }; return }
         this.dropouts.delete(address) // the connection is up: the next drop starts again with a short pause
         // Own and addressed-to-us messages: kind 4, by p tag addressed to us, and our own sent ones (to see them from another device)
         ws.send(JSON.stringify(['REQ', 'silas', { kinds: [4], '#p': [this.pub], limit: 300 }]))
         ws.send(JSON.stringify(['REQ', 'silas-my', { kinds: [4], authors: [this.pub], limit: 300 }]))
         this.onChange?.()
       }
-      ws.onmessage = (mm) => this.onMessage(String(mm.data))
-      ws.onclose = () => { this.connections.delete(address); this.onChange?.(); this.comeBack(address) }
+      ws.onmessage = (mm) => { if (allowed()) this.onMessage(String(mm.data)) }
+      ws.onclose = () => { if (!current()) return; this.connections.delete(address); this.onChange?.(); this.comeBack(address) }
       ws.onerror = () => { try { ws.close() } catch { /* already */ } }
     } catch { this.connections.delete(address); this.comeBack(address) }
   }
@@ -298,7 +308,7 @@ export class Chat {
    * brought it back. Now we return ourselves, with a growing pause, and only while the chat is open.
    */
   private comeBack(address: string): void {
-    if (!this.wantLink || this.returns.has(address)) return
+    if (!this.wantLink || !this.enabled() || this.returns.has(address)) return
     const n = this.dropouts.get(address) ?? 0
     this.dropouts.set(address, n + 1)
     const tt = setTimeout(() => { this.returns.delete(address); this.raise(address) }, RETURN_PAUSES[Math.min(n, RETURN_PAUSES.length - 1)])
@@ -308,11 +318,14 @@ export class Chat {
 
   turnOff(): void {
     this.wantLink = false
+    if (this.availabilityTimer) clearInterval(this.availabilityTimer)
+    this.availabilityTimer = null
     for (const tt of this.returns.values()) clearTimeout(tt)
     this.returns.clear()
     this.dropouts.clear()
-    for (const ws of this.connections.values()) { try { ws.close() } catch { /* already */ } }
+    const sockets = [...this.connections.values()]
     this.connections.clear()
+    for (const ws of sockets) { try { ws.close() } catch { /* already */ } }
   }
 
   private async reconnect(): Promise<void> {

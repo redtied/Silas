@@ -70,10 +70,10 @@ export const HEADER_FACTORY: Record<HeaderItem, HeaderBlock> = {
   chip: { ax: 'r', dx: 10, width: { ...auto }, layer: 0, hide: false },
 }
 export const LOOK_FACTORY: Look = {
-  header: JSON.parse(JSON.stringify(HEADER_FACTORY)),
+  header: structuredClone(HEADER_FACTORY),
   start: { display: { mark: true, caption: true, search: true, cards: true }, order: ['mark', 'caption', 'search', 'cards'], sizeCard: 'm', own: [], arrangement: {} },
 }
-export const lookCopy = (vv: Look): Look => JSON.parse(JSON.stringify(vv))
+export const lookCopy = (vv: Look): Look => structuredClone(vv)
 
 // Migration: the old three-slot layout -> the new one. We keep the left-to-right order: everything before the address bar is chained "after" each other
 // from the left edge, the address bar stretches to the neighbor, everything after it is chained "before" each other from the right edge.
@@ -84,7 +84,7 @@ function fromSlots(sh: Record<string, unknown>): Record<HeaderItem, HeaderBlock>
     for (const ee of Array.isArray(sh[slot]) ? (sh[slot] as unknown[]) : []) if (typeof ee === 'string' && (HEADER_ITEMS as string[]).includes(ee) && !seenOnes.has(ee)) { seenOnes.add(ee); order.push(ee as HeaderItem) }
   }
   for (const ee of HEADER_ITEMS) if (!seenOnes.has(ee)) order.push(ee) // missing ones go to the end (the address bar will not be lost)
-  const rr = JSON.parse(JSON.stringify(HEADER_FACTORY)) as Record<HeaderItem, HeaderBlock>
+  const rr = structuredClone(HEADER_FACTORY) as Record<HeaderItem, HeaderBlock>
   const ii = order.indexOf('address')
   order.forEach((ee, i) => {
     const bb = rr[ee]; delete bb.link
@@ -98,7 +98,7 @@ function fromSlots(sh: Record<string, unknown>): Record<HeaderItem, HeaderBlock>
 
 // The new-format header: numbers with bounds, links only to known blocks without cycles; a missing block goes to the factory place
 function checkHeader(sh: Record<string, any>): Record<HeaderItem, HeaderBlock> {
-  const rr = JSON.parse(JSON.stringify(HEADER_FACTORY)) as Record<HeaderItem, HeaderBlock>
+  const rr = structuredClone(HEADER_FACTORY) as Record<HeaderItem, HeaderBlock>
   const numberVal = (vv: unknown, minVal: number, maxVal: number, fac: number) => (typeof vv === 'number' && Number.isFinite(vv) ? Math.min(maxVal, Math.max(minVal, vv)) : fac)
   for (const ee of HEADER_ITEMS) {
     const zz = sh[ee]; if (!zz || typeof zz !== 'object') continue

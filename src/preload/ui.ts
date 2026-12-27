@@ -6,9 +6,13 @@ import { setLanguage } from '../shared/i18n'
 // The interface language BEFORE the first frame and the page scripts. We ask synchronously (like the theme): half of the header
 // labels are computed at module load, and an asynchronous answer would be late. We put it into the page's main world too:
 // the header bundle has its own copy of the dictionary, and it reads this variable at startup (shared/i18n.ts).
-const language: string = ipcRenderer.sendSync(CH.languageSync)
+const language = ipcRenderer.sendSync(CH.languageSync) === 'ru' ? 'ru' : 'en'
 setLanguage(language)
 webFrame.executeJavaScript(`window.__silasLanguage = ${JSON.stringify(language)}`).catch(() => {})
+// Only the internal header document; match its accessible language to the UI.
+const placeLanguage = () => { if (document.documentElement) document.documentElement.lang = language }
+placeLanguage()
+document.addEventListener('DOMContentLoaded', placeLanguage, { once: true })
 
 const api: SilasAPI = {
   newTab: (url) => ipcRenderer.send(CH.newTab, url),

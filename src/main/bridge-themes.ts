@@ -1,7 +1,8 @@
+import { isTrustedStartSender } from './internal-page'
 ﻿// Themes and look (layouts) bridge: list, choice, edits, import, export; header/start page layout. Only from our windows.
 import { ipcMain, webContents, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
-import { statSync, readFileSync } from 'node:fs'
+import { readBoundedSync } from './read-bounded'
 import { pathToFileURL } from 'node:url'
 import { CH } from '../shared/ipc'
 import { checkLook } from '../shared/look'
@@ -42,8 +43,8 @@ export function attachThemes(tt: Themes, settings: Settings, beginHeaderEdit: ()
   ipcMain.handle(CH.themeEdit, (e, pp: unknown) => (isOurs(e) && pp && typeof pp === 'object' ? tt.edit(pp as never) : { errors: [tr('m.bridge-backups.invalidSource')] }))
   // File bytes of the background for the "live picture" shader. The name matches a strict pattern, we read only from the media folder, at most 40 MB.
   ipcMain.handle(CH.themeBytes, (e, file: unknown) => {
-    if (!e.senderFrame?.url.startsWith(pathToFileURL(join(__dirname, '../startpage')).href) || typeof file !== 'string' || !/^[A-Za-z0-9_-]{1,60}.(jpg|jpeg|png|webp)$/i.test(file)) return null
-    try { const pp = join(tt.mediaFolder, file); return statSync(pp).size > 40 * 1048576 ? null : readFileSync(pp) } catch { return null }
+    if (!isTrustedStartSender(e) || typeof file !== 'string' || !/^[A-Za-z0-9_-]{1,60}\.(jpg|jpeg|png|webp)$/i.test(file)) return null
+    try { const pp = join(tt.mediaFolder, file); return readBoundedSync(pp, 40 * 1048576, true) } catch { return null }
   })
   ipcMain.on(CH.themeMedia, (e) => { e.returnValue = pathToFileURL(tt.mediaFolder).href + '/' })
   ipcMain.handle(CH.themeBackground, (e) => (isOurs(e) ? tt.pickBackground() : { errors: [tr('m.bridge-backups.invalidSource')] }))

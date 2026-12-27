@@ -17,7 +17,7 @@ await Promise.all(files.map((f) => build({
   entryPoints: [join(root, 'tests', f)], outfile: join(out, f.replace(/\.ts$/, '.cjs')),
   bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
   // Main-process modules import 'electron'; under plain Node they get a tiny stand-in (tests/stubs/electron.ts)
-  alias: { electron: join(root, 'tests', 'stubs', 'electron.ts') },
+  alias: { electron: join(root, 'tests', 'stubs', 'electron.ts'), '@walletconnect/sign-client': join(root, 'tests', 'stubs', 'walletconnect.ts') },
   // Sources contain a few `declare const` build-time constants; tests don't need them
   define: { __SILAS_WC_PROJECT__: '""' },
 })))

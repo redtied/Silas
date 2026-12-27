@@ -124,7 +124,7 @@
     st.append(makeEl('i', noProxy ? 'net' : 'ok'), makeEl('span', '', noProxy ? tr('start.noProxy') : p.proxy.type === 'vpn' ? tr('start.vpnName', { nameText: p.proxy.vpn || '' }) : tr('start.proxyHost', { host: p.proxy.host })))
     // The glass layer goes first: it is decorative, lies under the content and is distorted by a filter (index.html -> #glass)
     b.append(makeEl('div', 'glass'), gg, styleAvatar(makeEl('div'), p.mark, avatarUrl(avatarsUrl, p.avatar), 60), makeEl('div', 'nm', p.name),
-      makeEl('div', 'md', p.id === activeOne ? tr('start.active') : modes[p.mode] || ''), st)
+      makeEl('div', 'md', p.mode==='privacy'&&p.strictIsolation===true ? tr('hdr.mode.strict') : p.id === activeOne ? tr('start.active') : modes[p.mode] || ''), st)
     b.onclick = () => { if (p.id !== activeOne) bridge.select(p.id); else $('q').focus() }
     return b
   }

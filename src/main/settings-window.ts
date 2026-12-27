@@ -1,14 +1,16 @@
+import { INTERNAL_PAGE_ARG, isTrustedStartURL } from './internal-page'
 // The settings window is a transparent overlay over the tab, built like the profile menu (menu.ts): a separate WebContentsView
 // over the whole window area, the backdrop catches a click outside the panel; on close the view is REMOVED (removeChildView), not hidden with
 // css: a hidden view would keep stealing clicks from the page. The section and profile come as state over IPC, not as a
 // hash in the address: parsing the hash was the source of a bug with a silent fallback to the general settings.
 // The class is called SettingsWindow, not Settings: the name Settings is already taken by the settings.json storage (settings.ts).
-import { WebContentsView, ipcMain, type BaseWindow, type IpcMainEvent } from 'electron'
+import { WebContentsView, type BaseWindow, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH, type SettingsState } from '../shared/ipc'
 import type { Tabs } from './tabs'
-import { Watchdog, removeLayer } from './layer'
+import { destroyWindowView, Watchdog, removeLayer } from './layer'
+import { onWindowIpc, onWindowDispose } from './window-lifetime'
 
 const PAGES_FOLDER = pathToFileURL(join(__dirname, '../startpage')).href + '/'
 
@@ -30,33 +32,34 @@ export class SettingsWindow {
     // There are several windows: the opening channels are shared, so we take a call only from the page of ITS OWN window (otherwise overlays would open in all)
     const fromOurs2 = (e: IpcMainEvent) => !!e.senderFrame && e.senderFrame.url.startsWith(PAGES_FOLDER) && this.win.contentView.children.some((c) => (c as WebContentsView).webContents === e.sender)
     // Opening channels are registered only by its own instance, otherwise one click would open both overlays
-    if (page === 'profile.html') ipcMain.on(CH.openProfileInfo, (e, id: unknown) => { if (fromOurs2(e) && Number.isInteger(id)) this.tabList.openProfilePanel(id as number) })
+    if (page === 'profile.html') onWindowIpc(win, CH.openProfileInfo, (e, id: unknown) => { if (fromOurs2(e) && Number.isInteger(id)) this.tabList.openProfilePanel(id as number) })
     // The section as a parameter: from the profile panel "add a VPN config" is called, and the user must land right in Pro,
     // not at the start of settings, where they would then have to look for what they need themselves
-    else if (page === 'settings.html') ipcMain.on(CH.openAppInfo, (e, section: unknown) => {
+    else if (page === 'settings.html') onWindowIpc(win, CH.openAppInfo, (e, section: unknown) => {
       if (fromOurs2(e)) this.tabList.openSettings(typeof section === 'string' && /^[a-z]{2,20}$/.test(section) ? section : undefined)
     })
-    ipcMain.on(CH.closeInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) this.close() })
-    ipcMain.on(CH.startPageInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) { this.close(); this.tabList.openStart('') } })
+    onWindowIpc(win, CH.closeInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) this.close() })
+    onWindowIpc(win, CH.startPageInfo, (e) => { if (this.ownItem(e.sender) && this.canClose()) { this.close(); this.tabList.openStart('') } })
     if (page === 'profile.html') tabList.showProfilePanel = (ss) => this.open(ss)
     else if (page === 'settings.html') tabList.showSettings = (ss) => this.open(ss)
     else if (page === 'manager.html') tabList.showManager = (ss) => this.open(ss)
     if (page !== 'welcome.html') tabList.overlays.push(this) // the welcome closes only with its own button
     // A tab added after the overlay (saving a profile restarts tabs) would end up ABOVE it: we put the overlay back on top
     tabList.toTop.push(() => { if (this.isOpen && this.view) this.win.contentView.addChildView(this.view) })
+    onWindowDispose(win, () => { this.watchdog?.detach(); const v = this.view; this.view = null; this.isOpen = false; destroyWindowView(win, v) })
   }
 
   private ownItem(wc: Electron.WebContents): boolean { return !!this.view && wc === this.view.webContents }
 
   private createView(): WebContentsView {
     // The same preload as the start page: it gives the window.silasStart bridge to pages of the startpage directory (no fingerprint here)
-    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), sandbox: true, contextIsolation: true } })
+    const v = new WebContentsView({ webPreferences: { preload: join(__dirname, '../preload/page.js'), additionalArguments: [INTERNAL_PAGE_ARG], sandbox: true, contextIsolation: true } })
     v.setBackgroundColor('#00000000') // otherwise the view would fill the page under it with black
     // The overlay goes nowhere: it shows ONE page of its own. Any navigation away from it (a tampered page,
     // a foreign link, a typo in the code) would be an overlay with a site instead of settings, and with our preload at that.
-    v.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault() })
+    v.webContents.on('will-navigate', (e, url) => { if (!isTrustedStartURL(url)) e.preventDefault() })
     v.webContents.on('context-menu', (_e, p) => this.onContext?.(v.webContents, p))
-    v.webContents.on('did-finish-load', () => { this.ready = true; if (this.isOpen) this.sendState() })
+    v.webContents.on('did-finish-load', () => { if (this.view !== v) return; this.ready = true; if (this.isOpen) this.sendState() })
     // Esc is decided by the page: with an unsaved draft it must not be closed silently. If the page is not loaded we close ourselves.
     v.webContents.on('before-input-event', (e, i) => {
       if (i.type === 'keyDown' && i.key === 'Escape') {
@@ -101,7 +104,12 @@ export class SettingsWindow {
     if (!this.isOpen || !this.view) return
     this.isOpen = false
     this.watchdog?.detach()
-    this.win.contentView.removeChildView(this.view)
+    // The accepted sign-in screen is not a reusable settings draft. Keeping its
+    // renderer hidden for the whole session costs memory on every fresh launch.
+    if (this.page === 'welcome.html') {
+      const v = this.view; this.view = null; this.ready = false; this.watchdog = null
+      destroyWindowView(this.win, v)
+    } else this.win.contentView.removeChildView(this.view)
     this.tabList.focus()
   }
 

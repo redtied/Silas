@@ -26,8 +26,9 @@ import { app } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, createConnection } from 'node:net'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { readFile, writeFile, unlink } from 'node:fs/promises'
+import { readFile, writeFile, unlink, readdir, lstat } from 'node:fs/promises'
 import { vaultAvailable, encrypt, decrypt, writeQueue } from './vault'
 import { tr } from '../shared/i18n'
 import { renameLegacyKeys } from '../shared/legacy-keys'
@@ -50,14 +51,46 @@ const NAME_OK = /^[A-Za-zА-Яа-я0-9 _-]{1,32}$/ // the tunnel service name: w
 export function parseConfig(text: string): { node: string; address: string; dns: string } | string {
   const tt = String(text ?? '')
   if (tt.length > 20000) return tr('m.vpn.configOver20KbNot')
-  const has = (kk: string) => new RegExp(`^\\s*${kk}\\s*=`, 'im').test(tt)
-  if (!/\[Interface\]/i.test(tt) || !/\[Peer\]/i.test(tt)) return tr('m.vpn.noInterfacePeerSections')
-  if (!has('PrivateKey')) return tr('m.vpn.interfaceHasNoPrivatekey')
-  if (!has('PublicKey')) return tr('m.vpn.peerHasNoPublickey')
-  const field = (kk: string): string => (new RegExp(`^\\s*${kk}\\s*=\\s*(.+)$`, 'im').exec(tt)?.[1] ?? '').trim()
-  const node = field('Endpoint')
+  // Only a WireGuard configuration is accepted. Additional wireproxy listener
+  // sections could bind a private tunnel to a non-loopback address.
+  let section: Map<string, string> | undefined
+  let device: Map<string, string> | undefined
+  const peers: Array<Map<string, string>> = []
+  for (const raw of tt.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#') || line.startsWith(';')) continue
+    const heading = /^\[([^\]]+)\](?:\s*[#;].*)?$/.exec(line)?.[1]?.trim().toLowerCase()
+    if (heading) {
+      section = new Map()
+      if (heading === 'interface' && !device && !peers.length) device = section
+      else if (heading === 'peer' && device) peers.push(section)
+      else return tr('m.vpn.noInterfacePeerSections')
+      continue
+    }
+    const field = /^([A-Za-z][A-Za-z0-9]*)\s*=\s*(.*)$/.exec(line)
+    // Wireproxy accepts root WGConfig (an arbitrary file path) and expands
+    // values starting with "$" from the process environment. A pasted profile
+    // must be self-contained. No duplicate/ambiguous key is accepted.
+    if (!section || !field || field[2].startsWith('$') || section.has(field[1].toLowerCase())) return tr('m.vpn.noInterfacePeerSections')
+    section.set(field[1].toLowerCase(), field[2].trim())
+  }
+  if (!device || !peers.length) return tr('m.vpn.noInterfacePeerSections')
+  if (!device.get('privatekey')) return tr('m.vpn.interfaceHasNoPrivatekey')
+  if (peers.some((peer) => !peer.get('publickey'))) return tr('m.vpn.peerHasNoPublickey')
+  const node = peers.find((peer) => peer.get('endpoint'))?.get('endpoint') ?? ''
   if (!node) return tr('m.vpn.peerHasNoEndpointNowhere')
-  return { node: node.slice(0, 120), address: field('Address').slice(0, 120), dns: field('DNS').slice(0, 120) }
+  return { node: node.slice(0, 120), address: (device.get('address') ?? '').slice(0, 120), dns: (device.get('dns') ?? '').slice(0, 120) }
+}
+
+const OWN_RUN_FILE = /^run-\d+-(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[a-z0-9]{6,20})\.conf$/i
+async function removeRunConfig(file: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try { await unlink(file); return } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)))
+    }
+  }
+  console.error('[vpn] temporary configuration could not be removed')
 }
 
 export class Vpn {
@@ -71,6 +104,16 @@ export class Vpn {
 
   async load(): Promise<void> {
     this.data = []
+    // A previous process may have crashed between creating and unlinking its
+    // own temporary config. Only clean known generated files in this directory.
+    try {
+      const folder = await lstat(this.folder)
+      if (folder.isDirectory() && !folder.isSymbolicLink()) {
+        for (const entry of await readdir(this.folder, { withFileTypes: true })) {
+          if (entry.isFile() && OWN_RUN_FILE.test(entry.name)) await removeRunConfig(join(this.folder, entry.name))
+        }
+      }
+    } catch { /* a fresh installation has no VPN folder */ }
     try {
       if (!existsSync(this.file) || !this.available()) return
       const rr = await decrypt(await readFile(this.file))
@@ -116,7 +159,13 @@ export class Vpn {
     const ii = String(nameText ?? '')
     const was = this.everything().length
     this.data = this.everything().filter((zz) => zz.nameText !== ii)
-    if (this.everything().length !== was) this.writeOut()
+    if (this.everything().length !== was) {
+      this.writeOut()
+      for (const [profile, name] of this.wanted) if (name === ii) {
+        this.halt(profile)
+        this.onFailure?.(profile, tr('m.vpn.configNotFound'))
+      }
+    }
   }
 
   /** Whether there is anything to bring up a tunnel with. If the file is missing, we honestly say so, rather than pretend the VPN works. */
@@ -124,10 +173,10 @@ export class Vpn {
 
   /** Which profiles sit through a tunnel right now: the page shows this next to the config. */
   live(): Array<{ profile: number; nameText: string; port: number }> {
-    return [...this.tunnels.entries()].map(([profile, tt]) => ({ profile, nameText: tt.nameText, port: tt.port }))
+    return [...this.tunnels.entries()].filter(([, tt]) => tt.ready).map(([profile, tt]) => ({ profile, nameText: tt.nameText, port: tt.port }))
   }
 
-  private tunnels = new Map<number, { nameText: string; port: number; process2: ChildProcess }>()
+  private tunnels = new Map<number, { nameText: string; port: number; process2: ChildProcess; ready: boolean }>()
   /** The tunnel fell on its own (the helper died, the config was not accepted): the window tells the user with a plate. Supplied by index.ts. */
   onFailure: ((profile: number, text: string) => void) | null = null
 
@@ -141,6 +190,7 @@ export class Vpn {
   private starting = new Map<number, { nameText: string; promise: Promise<number> }>()
   /** Profiles that must have a tunnel (they have tabs): if the helper dies for itself, we bring it up again. */
   private wanted = new Map<number, string>()
+  private generation = new Map<number, symbol>()
   /** The tunnel was brought up again after a fall: the window reloads the profile's tabs onto the new port. Supplied by index.ts. */
   onRestarted: ((profile: number) => void) | null = null
   /** Every restart attempt failed: the owner of the profile may switch it to another config (rotation). Supplied by index.ts. */
@@ -148,59 +198,87 @@ export class Vpn {
   async profilePort(nameText: unknown, profile: number): Promise<number> {
     const ii = String(nameText ?? '')
     const pending = this.starting.get(profile)
-    if (pending && pending.nameText === ii) return pending.promise
-    const promise = this.bringUp(ii, profile)
+    if (pending && pending.nameText === ii && this.wanted.get(profile) === ii) return pending.promise
+    const active = this.tunnels.get(profile)
+    if (!pending && active?.ready && active.nameText === ii && !active.process2.killed && active.process2.exitCode === null) return active.port
+    this.halt(profile)
+    const generation = Symbol()
+    this.generation.set(profile, generation)
+    this.wanted.set(profile, ii)
+    const promise = this.bringUp(ii, profile, generation)
     this.starting.set(profile, { nameText: ii, promise })
     try { return await promise } finally { if (this.starting.get(profile)?.promise === promise) this.starting.delete(profile) }
   }
 
-  private async bringUp(ii: string, profile: number): Promise<number> {
-    const ready = this.tunnels.get(profile)
-    if (ready && ready.nameText === ii && !ready.process2.killed) return ready.port
-    if (ready) this.halt(profile) // the profile's config changed: the old tunnel is not needed
+  private async bringUp(ii: string, profile: number, generation: symbol): Promise<number> {
+    const current = () => this.generation.get(profile) === generation && this.wanted.get(profile) === ii
+    const assertCurrent = () => { if (!current()) throw new Error('VPN operation cancelled') }
     const zz = this.everything().find((x) => x.nameText === ii)
     if (!zz) throw new Error(tr('m.vpn.configNotFound'))
+    if (typeof parseConfig(zz.config) === 'string') throw new Error(tr('m.vpn.noInterfacePeerSections'))
     const exe = thisHelper()
     if (!exe) throw new Error(tr('m.vpn.noTunnelHelperVendorWireproxy'))
 
     const port = await freePort()
+    assertCurrent()
     try { mkdirSync(this.folder, { recursive: true }) } catch { /* already exists */ }
+    const folder = await lstat(this.folder)
+    if (!folder.isDirectory() || folder.isSymbolicLink()) throw new Error(tr('m.vpn.tunnelDidNotComeUp'))
+    assertCurrent()
     // The file name is random and short-lived: the private key is inside, and it has no business lying on disk
-    const pathName = join(this.folder, `run-${profile}-${Date.now().toString(36)}.conf`)
+    const pathName = join(this.folder, `run-${profile}-${randomUUID()}.conf`)
     // We extend the user's config only with a [Socks5] section: their own lines are not touched at all
-    await writeFile(pathName, `${zz.config.trimEnd()}\n\n[Socks5]\nBindAddress = 127.0.0.1:${port}\n`, 'utf8')
-
-    const process2 = spawn(exe, ['-c', pathName], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const errors: string[] = []
-    process2.stderr?.on('data', (dd) => { errors.push(String(dd)); if (errors.length > 40) errors.shift() })
-    process2.stdout?.on('data', (dd) => { errors.push(String(dd)); if (errors.length > 40) errors.shift() })
-    process2.on('exit', () => {
-      const tt = this.tunnels.get(profile)
-      if (tt && tt.process2 === process2) {
-        this.tunnels.delete(profile)
-        this.onFailure?.(profile, tr('m.vpn.vpnTunnelDiedProfileLeft'))
-        void this.restartLater(profile, ii)
-      }
-    })
-    this.tunnels.set(profile, { nameText: ii, port, process2 })
-    this.wanted.set(profile, ii)
-
+    let process2: ChildProcess | undefined
+    let started = false
     try {
-      await waitPort(port, 8000)
+      await writeFile(pathName, `${zz.config.trimEnd()}\n\n[Socks5]\nBindAddress = 127.0.0.1:${port}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+      assertCurrent()
+      process2 = spawn(exe, ['-c', pathName], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = process2
+      child.stderr?.on('data', (dd) => { errors.push(String(dd)); if (errors.length > 40) errors.shift() })
+      child.stdout?.on('data', (dd) => { errors.push(String(dd)); if (errors.length > 40) errors.shift() })
+      const ended = new Promise<never>((_, reject) => {
+        const down = () => {
+          if (this.tunnels.get(profile)?.process2 === child) {
+            this.tunnels.delete(profile)
+            if (started && current()) {
+              this.onFailure?.(profile, tr('m.vpn.vpnTunnelDiedProfileLeft'))
+              void this.restartLater(profile, ii)
+            }
+          }
+          reject(new Error('VPN helper stopped'))
+        }
+        child.once('error', down)
+        child.once('exit', down)
+      })
+      const tunnel = { nameText: ii, port, process2: child, ready: false }
+      this.tunnels.set(profile, tunnel)
+      const alive = () => current() && this.tunnels.get(profile)?.process2 === child
+      await Promise.race([waitPort(port, 8000, alive), ended])
+      assertCurrent()
+      // The helper has read and accepted the file before opening its socket.
+      // No need to keep the private key plaintext during remote handshake retries.
+      await removeRunConfig(pathName)
       // The helper listens at once, long before the WireGuard handshake is done: an open port is not a working tunnel. We wait for a real connection
       // THROUGH it (up to ~20 s), so that a tab is opened onto a tunnel that really passes traffic, not onto one that is still "getting up".
-      await waitTunnel(port, 20_000)
+      await Promise.race([waitTunnel(port, 20_000, alive), ended])
+      assertCurrent()
+      if (child.exitCode !== null || child.killed) throw new Error('VPN helper stopped')
+      started = true
+      tunnel.ready = true
     } catch {
-      this.halt(profile)
+      if (process2 && this.tunnels.get(profile)?.process2 === process2) this.tunnels.delete(profile)
+      try { process2?.kill() } catch { /* already stopped */ }
       const log = errors.join('')
       // The helper's own log is noise for a person: say what it MEANS. A handshake that never completes is the server not answering this config (it is offline, the config is
       // old, or the same config is in use on another device at the same moment: a WireGuard key can talk from one place at a time).
       if (/handshake did not complete/i.test(log)) throw new Error(tr('m.vpn.handshakeFailed'))
-      const tail = log.split('\n').filter(Boolean).slice(-3).join('; ').slice(0, 200)
-      throw new Error(tail || tr('m.vpn.tunnelDidNotComeUp'))
+      // Helper output might include configuration fields. Never expose it to UI.
+      throw new Error(tr('m.vpn.tunnelDidNotComeUp'))
     } finally {
       // We remove the file with the private key at once: the helper already read it at start
-      try { await unlink(pathName) } catch { /* already gone */ }
+      await removeRunConfig(pathName)
     }
     console.log('[vpn] the profile tunnel', profile, '→ 127.0.0.1:' + port, '(' + ii + ')')
     return port
@@ -209,6 +287,8 @@ export class Vpn {
   /** Shut down a profile's tunnel: the last tab closed, the profile was deleted or the config changed. */
   halt(profile: number): void {
     this.wanted.delete(profile)
+    this.generation.delete(profile)
+    this.starting.delete(profile)
     const tt = this.tunnels.get(profile)
     if (!tt) return
     this.tunnels.delete(profile)
@@ -227,7 +307,7 @@ export class Vpn {
   }
 
   /** App exit: no helper must outlive the browser. */
-  stopAll(): void { for (const pp of [...this.tunnels.keys()]) this.halt(pp) }
+  stopAll(): void { for (const pp of new Set([...this.tunnels.keys(), ...this.starting.keys(), ...this.wanted.keys()])) this.halt(pp) }
 }
 
 /**
@@ -259,10 +339,11 @@ function freePort(): Promise<number> {
 }
 
 /** Wait until the helper starts accepting connections. While the port is silent, there is no tunnel. */
-function waitPort(port: number, ms: number): Promise<void> {
+function waitPort(port: number, ms: number, current: () => boolean): Promise<void> {
   const until = Date.now() + ms
   return new Promise((okFlag, no) => {
     const probe = (): void => {
+      if (!current()) { no(new Error('VPN operation cancelled')); return }
       const ss = createConnection({ port: port, host: '127.0.0.1' })
       ss.setTimeout(1000)
       const giveUp = (): void => no(new Error('the port did not open'))
@@ -280,26 +361,41 @@ function waitPort(port: number, ms: number): Promise<void> {
 }
 
 /** A real SOCKS5 connection to a public address THROUGH the tunnel: it succeeds only when the WireGuard handshake is done. Retried until the time is up. */
-function waitTunnel(port: number, ms: number): Promise<void> {
+function waitTunnel(port: number, ms: number, current: () => boolean): Promise<void> {
   const until = Date.now() + ms
   const once = (host: string, dest: number): Promise<boolean> => new Promise((done) => {
     const ss = createConnection({ port, host: '127.0.0.1' })
     let stage = 0
-    const end = (ok: boolean): void => { ss.destroy(); done(ok) }
-    ss.setTimeout(4000, () => end(false))
+    let response = Buffer.alloc(0)
+    let finished = false
+    const timer = setTimeout(() => end(false), Math.max(1, Math.min(4000, until - Date.now())))
+    const end = (ok: boolean): void => { if (!finished) { finished = true; clearTimeout(timer); ss.destroy(); done(ok) } }
     ss.on('error', () => end(false))
+    ss.on('close', () => end(false))
     ss.on('connect', () => ss.write(Buffer.from([5, 1, 0])))
     ss.on('data', (buf) => {
+      if (response.length + buf.length > 1024) return end(false)
+      response = Buffer.concat([response, buf])
       if (stage === 0) {
-        if (buf[0] !== 5 || buf[1] !== 0) return end(false)
+        if (response.length < 2) return
+        if (response[0] !== 5 || response[1] !== 0) return end(false)
+        response = response.subarray(2)
         stage = 1
         const ip = host.split('.').map(Number)
         ss.write(Buffer.from([5, 1, 0, 1, ...ip, dest >> 8, dest & 255]))
-      } else end(buf[0] === 5 && buf[1] === 0)
+      }
+      if (stage === 1 && response.length >= 4) {
+        if (response[0] !== 5 || response[1] !== 0 || response[2] !== 0) return end(false)
+        const type = response[3]
+        if (type !== 1 && type !== 3 && type !== 4) return end(false)
+        if (type === 3 && response.length < 5) return
+        const length = type === 1 ? 10 : type === 4 ? 22 : 7 + response[4]
+        if (response.length >= length) end(true)
+      }
     })
   })
   return (async () => {
-    for (let n = 0; Date.now() < until; n++) {
+    for (let n = 0; Date.now() < until && current(); n++) {
       const target: [string, number] = n % 2 === 0 ? ['1.1.1.1', 443] : ['8.8.8.8', 443]
       if (await once(...target)) return
       await new Promise((r) => setTimeout(r, 500))

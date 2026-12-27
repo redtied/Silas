@@ -1,0 +1,12 @@
+{
+  "name": "silas-setup",
+  "private": true,
+  "version": "1.0.2",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --no-bundle && powershell -NoProfile -File embed-payload.ps1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

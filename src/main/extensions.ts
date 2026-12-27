@@ -154,7 +154,7 @@ export class Extensions {
           this.state.set(pathName, { ...req, nameText: rr.name || req.nameText, version: rr.version || req.version, manifest: Number((rr.manifest as { manifest_version?: number })?.manifest_version) || req.manifest, trouble: '' })
         } catch (e) {
           const text = e instanceof Error ? e.message : tr('m.extensions.failedLoad')
-          console.error('[extensions] failed to load:', pathName, text)
+          console.error('[extensions] failed to load an extension')
           this.state.set(pathName, { ...req, trouble: text.slice(0, 160) })
         }
       }
@@ -221,7 +221,7 @@ export class Extensions {
     if (enable) {
       // It is too early to load into a session that has not brought extensions up yet: attach() will do it on the first tab
       if (!this.loaded.has(ses)) return
-      try { this.unloadByPath(ses, pathName); await ses.extensions.loadExtension(pathName) } catch (e) { console.error('[extensions] failed to enable in the profile:', pathName, e instanceof Error ? e.message : e) }
+      try { this.unloadByPath(ses, pathName); await ses.extensions.loadExtension(pathName) } catch (e) { console.error('[extensions] failed to enable in the profile') }
     } else {
       for (const rr of ses.extensions.getAllExtensions()) {
         const pp = (rr as { path?: string }).path

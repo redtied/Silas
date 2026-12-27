@@ -20,6 +20,7 @@ import { workerAddresses } from './pay-config'
 import type { License } from './license'
 import type { Profiles } from './profiles'
 import { renameLegacyKeys } from '../shared/legacy-keys'
+import { capturePaymentRoute, captureSavedPaymentRoute, paymentRouteCurrent, type PaymentRoute } from './payment-route'
 
 interface Entry extends OrderReply { profile: number; keyError?: KeyInputError } // profile: through whose proxy it was created; 0 means no proxy
 
@@ -45,7 +46,7 @@ export class Purchase {
       const rr = await decrypt(await readFile(this.file))
       const j = renameLegacyKeys(JSON.parse(rr.text)) as Entry
       const zz = parseOrder(j)
-      if (zz) this.record = { ...zz, profile: Number.isInteger(j.profile) && j.profile > 0 ? j.profile : 0, ...(j.keyError ? { keyError: j.keyError } : {}) }
+      if (zz) this.record = { ...zz, profile: Number.isInteger(j.profile) && j.profile >= 0 ? j.profile : -1, ...(j.keyError ? { keyError: j.keyError } : {}) }
       if (zz && rr.reEncrypt) this.write()
     } catch { console.error('[purchase] pro-order.bin was not read') } // we do not print the reason: a piece of content could be in it
   }
@@ -61,11 +62,8 @@ export class Purchase {
     })
   }
 
-  // The proxy of the profile from which the purchase was opened. No proxy: 0: we go with a separate session, not the profile's session
-  private pathName(profileNumber: number): number {
-    const pp = this.profiles.find(profileNumber)
-    return pp && pp.proxy && pp.proxy.type !== 'net' ? pp.id : 0
-  }
+  private lookup = (id: number) => this.profiles.find(id)
+  private valid = (route: PaymentRoute): boolean => paymentRouteCurrent(route, this.lookup)
 
   private forScreen(): ProOrder | null {
     const zz = this.record
@@ -75,38 +73,46 @@ export class Purchase {
     const q = qrcode(0, 'M'); q.addData(zz.address); q.make()
     const n = q.getModuleCount(), qr: string[] = []
     for (let r = 0; r < n; r++) { let ss = ''; for (let c = 0; c < n; c++) ss += q.isDark(r, c) ? '1' : '0'; qr.push(ss) }
-    return { asset: zz.asset, network: zz.network, signature: zz.signature, networkId: zz.networkId, address: zz.address, sum: zz.sum, days: zz.days, until: zz.until, status: zz.status, qr, throughProxy: zz.profile > 0, ...(zz.keyError ? { keyError: zz.keyError } : {}) }
+    return { asset: zz.asset, network: zz.network, signature: zz.signature, networkId: zz.networkId, address: zz.address, sum: zz.sum, days: zz.days, until: zz.until, status: zz.status, qr, throughProxy: zz.profile !== 0, ...(zz.keyError ? { keyError: zz.keyError } : {}) }
   }
   state(error?: PurchaseError | null): PurchaseState {
     return { configuredOk: workerAddresses().length > 0, purchaseOrder: this.forScreen(), ...(error ? { error } : {}) }
   }
 
-  menu(profileNumber: number): Promise<Reply<PurchaseMenu>> { return requestMenu(this.pathName(profileNumber)) }
+  menu(profileNumber: number): Promise<Reply<PurchaseMenu>> {
+    const route = capturePaymentRoute(profileNumber, this.lookup)
+    return route ? requestMenu(route.via, () => this.valid(route)) : Promise.resolve({ error: 'profil' })
+  }
 
   // Two quick presses (or two windows) passed the "no order" check BEFORE the first managed to record the result, and created an order each.
   // Now while an order is being created, the second call gets the same answer rather than starting its own.
   private beingCreated: Promise<PurchaseState> | null = null
   async create(asset: string, network: string, plan: string, profileNumber: number): Promise<PurchaseState> {
     if (this.record) return this.state()
-    this.beingCreated ??= this.createOrder(asset, network, plan, profileNumber).finally(() => { this.beingCreated = null })
+    if (this.beingCreated) return this.beingCreated
+    // Capture the route BEFORE the asynchronous account hash. A deleted or
+    // edited profile must not turn a protected purchase into a direct request.
+    const route = capturePaymentRoute(profileNumber, this.lookup)
+    if (!route) return this.state('profil')
+    this.beingCreated = this.createOrder(asset, network, plan, route).finally(() => { this.beingCreated = null })
     return this.beingCreated
   }
-  private async createOrder(asset: string, network: string, plan: string, profileNumber: number): Promise<PurchaseState> {
+  private async createOrder(asset: string, network: string, plan: string, route: PaymentRoute): Promise<PurchaseState> {
     if (this.record) return this.state() // one order: a second would occupy another amount and confuse the user about which to pay
     const hash = await this.license.hash()
     if (!hash) return this.state('source')
     if (!vaultAvailable()) return this.state('refusal') // if we cannot save the order, we cannot retrieve the key either
-    const via = this.pathName(profileNumber)
+    if (!this.valid(route)) return this.state('profil')
     // The account number never goes out at all: the Worker needs only its hash, the same that will be signed in the key. It goes once,
     // in the body of this request; afterwards the order is identified by its own random id.
     // one-time is the request mark: if the answer got lost on the way and we repeat via the fallback address, the Worker returns the same order
     // instead of occupying a second amount.
     const bodyData: CreateRequest & { once2: string } = { asset, network, plan, acc: hash.toString('hex'), once2: randomBytes(16).toString('hex') }
-    const rr = await ask(ROUTE.create, bodyData, via, parseOrder)
+    const rr = await ask(ROUTE.create, bodyData, route.via, parseOrder, () => this.valid(route))
     if ('error' in rr) return this.state(rr.error)
     // We asked for one thing, they sent another: showing the user an address of the wrong network is not allowed, a transfer to the wrong network cannot be returned
     if (rr.ok.asset !== asset || rr.ok.network !== network) return this.state('refusal')
-    this.record = { ...rr.ok, profile: via }
+    this.record = { ...rr.ok, profile: route.via }
     this.write()
     await this.accept()
     return this.state()
@@ -133,7 +139,9 @@ export class Purchase {
     if (!zz) return null
     if (zz.status === 'cancelled' || (zz.status === 'vydana' && zz.keyError)) return null // nothing more to ask
     if (zz.status === 'prosrochena' && Date.now() > zz.until + CATCH_UP) return null
-    const rr = await ask(ROUTE.state, { id: zz.id }, zz.profile, parseOrder)
+    const route = captureSavedPaymentRoute(zz.profile, this.lookup)
+    if (!route) return 'profil'
+    const rr = await ask(ROUTE.state, { id: zz.id }, route.via, parseOrder, () => this.valid(route))
     if ('error' in rr) return rr.error // connection lost or the Worker refused: the order and an already issued key are NOT touched
     if (this.record !== zz || rr.ok.id !== zz.id) return null // while we waited for the answer, the order was cancelled or someone else's was sent
     // We do not take the address and amount from repeated replies: what the user has already seen and possibly already paid must not change on screen
@@ -153,7 +161,10 @@ export class Purchase {
   async forget(): Promise<PurchaseState> {
     const zz = this.record
     this.record = null; this.write()
-    if (zz && zz.status === 'zhdet') void ask(ROUTE.cancel, { id: zz.id }, zz.profile, () => true).catch(() => null)
+    if (zz && zz.status === 'zhdet') {
+      const route = captureSavedPaymentRoute(zz.profile, this.lookup)
+      if (route) void ask(ROUTE.cancel, { id: zz.id }, route.via, () => true, () => this.valid(route)).catch(() => null)
+    }
     return this.state()
   }
 

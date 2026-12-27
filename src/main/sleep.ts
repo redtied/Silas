@@ -20,11 +20,15 @@ export class Sleep {
   private sleepers = new Map<number, SleepingTabs>()
   private cleaned = new Set<number>() // the cache was already cleared during this sleep period
   private timer: ReturnType<typeof setInterval> | undefined
+  private inSleep = new Set<number>()
+  private walking = false
+  private limiting = false
+  private limitAgain = false
 
   constructor(private tabList: Windows, private profiles: Profiles, private placeSpot: Place, private settings: () => SleepSettings) {
     tabList.sleep = this
-    tabList.onProfileChange = () => void this.limitLive()
-    this.timer = setInterval(() => void this.walk(), STEP_MS)
+    tabList.onProfileChange = () => { void this.limitLive().catch(() => console.warn('[sleep] profile limit check failed')) }
+    this.timer = setInterval(() => { void this.walk().catch(() => console.warn('[sleep] periodic check failed')) }, STEP_MS)
     this.timer.unref?.()
   }
 
@@ -40,14 +44,18 @@ export class Sleep {
 
   // Put a profile to sleep. The active one is never put to sleep
   async sleepNow(id: number): Promise<boolean> {
-    if (this.tabList.activeProfiles().includes(id) || !this.tabList.live().includes(id)) return false // we do not put the active profile of ANY window to sleep
-    const ss = await this.tabList.detachTabs(id)
-    if (!ss) return false
-    this.sleepers.set(id, ss); this.cleaned.delete(id)
-    this.placeSpot.forget(id)
-    // Electron gives no cache limit per partition, so the "limit" is a check at sleep time: an overgrown cache of a profile that fell asleep is cleared at once, not after a day
-    void this.placeSpot.profileCache(id).then((bb) => { if (bb > CACHE_LIMIT) return this.clearCache(id) })
-    return true
+    if (this.inSleep.has(id) || this.tabList.activeProfiles().includes(id) || !this.tabList.live().includes(id)) return false
+    this.inSleep.add(id)
+    try {
+      const ss = await this.tabList.detachTabs(id)
+      if (!ss) return false
+      this.sleepers.set(id, ss); this.cleaned.delete(id)
+      this.placeSpot.forget(id)
+      void this.placeSpot.profileCache(id).then(bb => {
+        if (bb > CACHE_LIMIT && this.sleepers.get(id) === ss && !this.tabList.live().includes(id) && this.profiles.find(id)) return this.clearCache(id)
+      }).catch(() => console.warn('[sleep] cache size unavailable'))
+      return true
+    } finally { this.inSleep.delete(id) }
   }
   async sleepAll(): Promise<number> {
     let n = 0
@@ -57,34 +65,48 @@ export class Sleep {
 
   // Ceiling of live ones: when exceeded, the one least recently used falls asleep (except the active)
   async limitLive(): Promise<void> {
-    const ceiling = Math.max(1, this.settings().ceiling)
-    for (;;) {
-      const live = this.tabList.live()
-      if (live.length <= ceiling) return
-      const activeOnes = this.tabList.activeProfiles()
-      const candidate = live.filter((id) => !activeOnes.includes(id)).sort((a, b) => this.tabList.used(a) - this.tabList.used(b))[0]
-      if (candidate === undefined || !(await this.sleepNow(candidate))) return
-    }
+    if (this.limiting) { this.limitAgain = true; return }
+    this.limiting = true
+    try {
+      do {
+        this.limitAgain = false
+        const tried = new Set<number>()
+        for (;;) {
+          const ceiling = Math.max(1, this.settings().ceiling), live = this.tabList.live()
+          if (live.length <= ceiling) break
+          const activeOnes = this.tabList.activeProfiles()
+          const candidate = live.filter(id => !activeOnes.includes(id) && !tried.has(id)).sort((a,b) => this.tabList.used(a) - this.tabList.used(b))[0]
+          if (candidate === undefined) break
+          tried.add(candidate)
+          // A loading/changed profile is not discardable yet; try another idle one.
+          await this.sleepNow(candidate)
+        }
+      } while (this.limitAgain)
+    } finally { this.limiting = false }
   }
 
   // Auto-sleep on idleness and auto-clearing the cache of long-sleeping ones
   private async walk(): Promise<void> {
-    const nn = this.settings(), now = Date.now()
-    // Sleep of INDIVIDUAL tabs goes first and independently of profile sleep: a profile may be active and needed, but its ten
-    // background tabs are not. This is the main memory win: a closed page frees the renderer process entirely.
-    if (nn.tabMinutes > 0) await this.tabList.sleepOldTabs(nn.tabMinutes)
-    if (nn.minutes > 0) {
-      for (const id of this.tabList.live()) {
-        if (!this.tabList.activeProfiles().includes(id) && now - this.tabList.used(id) > nn.minutes * 60_000) await this.sleepNow(id)
+    if (this.walking) return
+    this.walking = true
+    try {
+      const nn = this.settings(), now = Date.now()
+      if (nn.tabMinutes > 0) await this.tabList.sleepOldTabs(nn.tabMinutes)
+      if (nn.minutes > 0) {
+        for (const id of this.tabList.live()) {
+          if (!this.tabList.activeProfiles().includes(id) && now - this.tabList.used(id) > nn.minutes * 60_000) await this.sleepNow(id)
+        }
       }
-    }
-    if (!nn.cacheCleaning) return
-    const live = new Set(this.tabList.live())
-    for (const p of this.profiles.all()) {
-      if (live.has(p.id) || this.cleaned.has(p.id)) continue
-      const ss = this.sleepers.get(p.id)?.sleptAt ?? p.lastSignIn ?? 0
-      if (ss && now - ss > DAY_MS) { await this.clearCache(p.id); this.cleaned.add(p.id) }
-    }
+      if (!nn.cacheCleaning) return
+      for (const p of this.profiles.all()) {
+        if (this.tabList.live().includes(p.id) || this.cleaned.has(p.id)) continue
+        const ss = this.sleepers.get(p.id)?.sleptAt ?? p.lastSignIn ?? 0
+        if (ss && now - ss > DAY_MS) {
+          await this.clearCache(p.id)
+          if (!this.tabList.live().includes(p.id)) this.cleaned.add(p.id)
+        }
+      }
+    } finally { this.walking = false }
   }
 
   async clearCache(id: number): Promise<void> {

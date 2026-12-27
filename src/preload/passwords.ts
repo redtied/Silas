@@ -11,6 +11,21 @@ import type { IpcRenderer } from 'electron'
 
 const GOOD_TYPES = new Set(['text', 'email', 'tel', 'username', ''])
 
+const RE_EMAIL = /e-?mail|почт|емейл|имейл/i
+const RE_PHONE = /phone|tel(?!l)|mobile|моб|телефон|номер/i
+const RE_NICK = /nick|user(name)?|login|логин|ник|псевдоним|имя\s?пользов|handle/i
+export function fieldKind(ee: Pick<HTMLInputElement, 'type' | 'name' | 'id' | 'placeholder' | 'getAttribute'>): 'password' | 'email' | 'tel' | 'nick' | null {
+  const tt = ee.type
+  if (tt === 'password') return 'password'
+  if (!GOOD_TYPES.has(tt)) return null
+  const ac = (ee.getAttribute('autocomplete') || '').toLowerCase()
+  const labels = [ee.name, ee.id, ee.placeholder, ee.getAttribute('aria-label') || ''].join(' ')
+  if (tt === 'email' || /\bemail\b/.test(ac) || RE_EMAIL.test(labels)) return 'email'
+  if (tt === 'tel' || /\btel\b/.test(ac) || RE_PHONE.test(labels)) return 'tel'
+  if (/username|nickname/.test(ac) || RE_NICK.test(labels)) return 'nick'
+  return null
+}
+
 const visibleOne = (ee: HTMLElement): boolean => {
   const r = ee.getBoundingClientRect()
   if (r.width < 2 || r.height < 2) return false
@@ -72,12 +87,13 @@ export function attachPasswords(ipcRenderer: IpcRenderer, channelOffer: string, 
   let awaitingTap = false // there are several logins on this site: we will ask which to fill in when the user taps the field
 
   async function fillIn(): Promise<void> {
-    type Reply = { login?: string; password?: string; several?: boolean } | null
+    type Reply = { login?: string; password?: string; several?: boolean; origin?: string } | null
     let zz: Reply = null
     try { zz = (await ipcRenderer.invoke(channelForPage)) as Reply } catch { return }
     // There are several logins: we do not show the plate until the user goes for the sign-in: otherwise it would pop up on every visit
-    if (zz?.several) { awaitingTap = true; watchField(); return }
-    fill(zz && zz.password ? { login: zz.login ?? '', password: zz.password } : null)
+    if (!zz || zz.origin !== location.origin) return
+    if (zz.several) { awaitingTap = true; watchField(); return }
+    fill(zz.password ? { login: zz.login ?? '', password: zz.password, origin: zz.origin } : null)
   }
 
   // Fields may appear later, so we listen on the document, not on the fields themselves.
@@ -101,10 +117,10 @@ export function attachPasswords(ipcRenderer: IpcRenderer, channelOffer: string, 
 
   // The site had several logins, the user chose one in the header plate: main sends it here.
   // Only main can send that (a channel in the isolated world, unavailable to the site).
-  ipcRenderer.on(channelFill, (_e, zz: { login: string; password: string } | null) => fill(zz))
+  ipcRenderer.on(channelFill, (_e, zz: { login: string; password: string; origin: string } | null) => fill(zz))
 
-  function fill(zz: { login: string; password: string } | null): void {
-    if (!zz || !zz.password) return
+  function fill(zz: { login: string; password: string; origin: string } | null): void {
+    if (!zz || !zz.password || zz.origin !== location.origin || window !== window.top) return
     const passwords = ([...document.querySelectorAll('input[type=password]')] as HTMLInputElement[]).filter(visibleOne)
     const pp = passwords[0]
     if (!pp || pp.value) return // the user already typed something: we do not interrupt
@@ -132,20 +148,6 @@ export function attachPasswords(ipcRenderer: IpcRenderer, channelOffer: string, 
   // would be noticeable to the site script and would itself give the browser away. The list is only a hint for the user: a site
   // script can set focus (and the list will show), but cannot read anything from it: data goes into the page only after the user's click.
   let lastThing: HTMLInputElement | null = null
-  const RE_EMAIL = /e-?mail|почт|емейл|имейл/i
-  const RE_PHONE = /phone|tel(?!l)|mobile|моб|телефон|номер/i
-  const RE_NICK = /nick|user(name)?|login|логин|ник|псевдоним|имя\s?пользов|handle/i
-  function fieldKind(ee: HTMLInputElement): 'password' | 'email' | 'tel' | 'nick' | null {
-    const tt = ee.type
-    if (tt === 'password') return 'password'
-    if (!GOOD_TYPES.has(tt)) return null
-    const ac = (ee.getAttribute('autocomplete') || '').toLowerCase()
-    const labels = [ee.name, ee.id, ee.placeholder, ee.getAttribute('aria-label') || ''].join(' ')
-    if (tt === 'email' || /email/.test(ac) || RE_EMAIL.test(labels)) return 'email'
-    if (tt === 'tel' || /tel/.test(ac) || RE_PHONE.test(labels)) return 'tel'
-    if (/username|nickname/.test(ac) || RE_NICK.test(labels)) return 'nick'
-    return null
-  }
   const hide = () => { try { ipcRenderer.send(autofill.hide) } catch { /* the page is leaving */ } }
   document.addEventListener('focusin', (e) => {
     if (!e.isTrusted) return
