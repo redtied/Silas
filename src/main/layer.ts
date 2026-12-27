@@ -2,7 +2,9 @@
 // by the layer's PAGE (opacity + shift, one and a half times faster than entry), and main removes the layer, on the page's "gone" signal or on a timeout if
 // there is no signal (the page may have died or failed to load). It is still removed by removeChildView, not by css: a hidden layer would steal clicks.
 // While the layer leaves it is still in the window; reopening at that moment cancels the exit (cancelExit) and the layer stays.
-import { ipcMain, type BaseWindow, type WebContentsView } from 'electron'
+import { app, ipcMain, type BaseWindow, type WebContentsView } from 'electron'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { CH } from '../shared/ipc'
 
 const TIMEOUT_MS = 320 // exit ceiling per animacii.md is 400; we get here only if the page is silent
@@ -52,13 +54,21 @@ export class Watchdog {
   // The layer was put into the window: from this second the page must report readiness
   wait(): void {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.failure(`did not report readiness within ${READY_DEADLINE_MS} ms`, !this.wc.isDestroyed() && !this.wc.isLoading()), READY_DEADLINE_MS)
+    // The first-run overlay can be a cold renderer in a self-extracted portable app.
+    // Keep a finite watchdog, but give onboarding its own startup budget.
+    const deadline = this.nameText === "welcome.html" ? 15000 : READY_DEADLINE_MS
+    this.timer = setTimeout(() => this.failure(`did not report readiness within ${deadline} ms`, !this.wc.isDestroyed() && !this.wc.isLoading()), deadline)
   }
   ready(): void { clearTimeout(this.timer); this.timer = undefined }
   detach(): void { this.ready() } // the layer was closed the usual way: nothing more to wait for
   failure(reason: string, destroy: boolean): void {
     this.ready()
     console.error(`[layer ${this.nameText}] removed: ${reason}`)
+    // Record a fixed diagnostic category only, never raw page errors or account information.
+    if (this.nameText === "welcome.html") {
+      const category = reason.startsWith("did not report readiness") ? "readiness-timeout" : reason.startsWith("the page failed to load") ? "load-failure" : reason.startsWith("the page process died") ? "renderer-exited" : reason.startsWith("the page does not respond") ? "unresponsive" : "page-reported-error"
+      try { appendFileSync(join(app.getPath("userData"), "diag.log"), `welcome startup: ${category}\n`) } catch { /* diagnostic only */ }
+    }
     this.onFailure(destroy)
   }
 }

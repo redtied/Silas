@@ -128,7 +128,8 @@ const O = overlay({
   cannotClose: true,
   async startUp() {
     S.st = await bridge.silasStateCall()
-    await document.fonts.load('600 20px Unbounded')
+    // Font loading is decorative and must not block first-run account creation.
+    void document.fonts.load('600 20px Unbounded').catch(() => {})
     if (S.st.mode === 'ok') { O.closeSmoothly(); return }
     if (S.st.mode === 'create') await createScreen(false); else signInScreen()
   },

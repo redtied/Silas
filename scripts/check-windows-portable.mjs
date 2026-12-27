@@ -54,6 +54,8 @@ for(const t of observed){
  summary.push({page,state});
 }
 console.error('Portable startup diagnostics: protection marker='+existsSync(join(data,'.silas-cookie-encryption-v1'))+', targets='+JSON.stringify(summary));
+console.error('Synthetic account file present: '+existsSync(join(data,'account.bin')));
+if(existsSync(join(data,'diag.log'))){const fixed=readFileSync(join(data,'diag.log'),'utf8').split(/\r?\n/).filter(line=>/^welcome startup: (?:readiness-timeout|load-failure|renderer-exited|unresponsive|page-reported-error)$/.test(line));console.error('Welcome watchdog: '+(fixed.join('; ')||'none'))}
 throw Error('Requested QA target unavailable: '+ready)}
 async function close(){
  if(!proc)return
