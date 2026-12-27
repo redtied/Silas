@@ -3888,15 +3888,18 @@ export const LEGACY_VALUE_FIELDS: ReadonlySet<string> = new Set(["mode","motif",
 export function renameLegacyKeys<T = any>(value: unknown): T {
   if (Array.isArray(value)) return value.map((item) => renameLegacyKeys(item)) as T
   if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
+    // Build an ordinary JSON object from validated data entries. Avoid mutating an
+    // object with a dynamically supplied property name; retain the existing key
+    // filtering, last-entry precedence and ordinary own-property semantics.
+    const entries: [string, unknown][] = []
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       const name = Object.prototype.hasOwnProperty.call(LEGACY_KEYS, key) ? LEGACY_KEYS[key] : key
       if (name === "__proto__" || name === "constructor" || name === "prototype") continue
       let next: unknown = renameLegacyKeys(item)
       if (LEGACY_VALUE_FIELDS.has(name)) next = renameLegacyValue(next)
-      Object.defineProperty(out, name, { value: next, enumerable: true, writable: true, configurable: true })
+      entries.push([name, next])
     }
-    return out as T
+    return Object.fromEntries(entries) as T
   }
   return value as T
 }

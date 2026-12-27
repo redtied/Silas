@@ -38,3 +38,11 @@ test('legacy import ignores prototype-mutating names recursively', () => {
   assert.equal(Object.getPrototypeOf(result.profiles[0]), Object.prototype)
   assert.deepEqual(result, { profiles: [{ nameText: 'A' }] })
 })
+
+
+test('legacy conversion preserves ordinary own keys and last-entry precedence', () => {
+  const result = renameLegacyKeys({ 'имя': 'old', nameText: 'new', nested: { customField: 42 } })
+  assert.deepEqual(result, { nameText: 'new', nested: { customField: 42 } })
+  assert.equal(Object.getPrototypeOf(result), Object.prototype)
+  assert.equal(Object.hasOwn(result, 'nameText'), true)
+})
