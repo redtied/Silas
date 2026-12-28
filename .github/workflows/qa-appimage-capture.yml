@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Install ordinary Linux desktop test dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11 gnome-keyring libsecret-tools imagemagick jq libgtk-3-0t64 libnss3 libxss1 libasound2t64 libgbm1
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11 gnome-keyring libsecret-tools imagemagick jq python3-websocket libgtk-3-0t64 libnss3 libxss1 libasound2t64 libgbm1
       - name: Download and verify published AppImage
         shell: bash
         run: |
@@ -31,6 +31,51 @@ jobs:
           export PROFILE="$root/profile"
           export HOME="$root/home" XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_RUNTIME_DIR="$root/runtime" XDG_CURRENT_DESKTOP=GNOME
           mkdir -m 700 -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR" "$PROFILE"
+          cat > "$root/finish-onboarding.py" <<'PY'
+          import json, sys, time, urllib.request, websocket
+          port = int(sys.argv[1])
+          base = f"http://127.0.0.1:{port}/json/list"
+          def targets():
+              with urllib.request.urlopen(base, timeout=2) as res:
+                  return json.load(res)
+          welcome = next(t for t in targets() if t["url"].endswith("/startpage/welcome.html"))
+          ws = websocket.create_connection(welcome["webSocketDebuggerUrl"], timeout=8, suppress_origin=True)
+          def evaluate(expr, ident):
+              ws.send(json.dumps({"id": ident, "method": "Runtime.evaluate", "params": {"expression": expr, "returnByValue": True}}))
+              while True:
+                  reply = json.loads(ws.recv())
+                  if reply.get("id") == ident:
+                      return reply.get("result", {}).get("result", {}).get("value")
+          # Complete the regular UI for a newly generated disposable account.
+          # The number never leaves the test renderer and is never logged.
+          expr = """(() => {
+            const node = document.querySelector(".w-number");
+            const next = document.querySelector(".w-bottom .btn.main");
+            if (!node || !next) return false;
+            const digits = node.textContent.replace(/[^0-9]/g, "");
+            if (digits.length !== 16) return false;
+            next.click();
+            const input = document.querySelector("input.w-4");
+            const confirm = document.querySelector(".w-bottom .btn.main");
+            if (!input || !confirm) return false;
+            input.value = digits.slice(-4);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            if (confirm.disabled) return false;
+            confirm.click();
+            return true;
+          })()"""
+          assert evaluate(expr, 1) is True, "First-run confirmation UI was not available"
+          ws.close()
+          for _ in range(40):
+              items = targets()
+              if (any(t["url"].endswith("/renderer/index.html") for t in items)
+                  and not any(t["url"].endswith("/startpage/welcome.html") for t in items)):
+                  print("PASS: regular first-run UI completed, main browser remains open")
+                  break
+              time.sleep(.5)
+          else:
+              raise SystemExit("First-run window still present; refusing to capture")
+          PY
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             umask 077
             unset GNOME_KEYRING_CONTROL
@@ -57,15 +102,16 @@ jobs:
             done
             test "$ready" = 1
             echo "PASS: native cookie encryption marker and actual renderer/welcome targets"
+            /usr/bin/python3 "$RUNNER_TEMP/silas-catalog/finish-onboarding.py" "$port"
             sleep 3
             import -window root "$CAPTURE_DIR/Silas-v1.0.2-linux-AppImage.png"
             test -s "$CAPTURE_DIR/Silas-v1.0.2-linux-AppImage.png"
-            printf "%s\n" "Published v1.0.2 AppImage SHA-256 verified" "Isolated Secret Service round-trip and native cookie encryption startup marker passed" "Captured real Xvfb desktop; fresh disposable profile; no personal account used" > "$CAPTURE_DIR/evidence.txt"
+            printf "%s\n" "Published v1.0.2 AppImage SHA-256 verified" "Isolated Secret Service round-trip and native cookie encryption startup marker passed" "Completed regular first-run UI with disposable account; captured actual browser; no personal account used" > "$CAPTURE_DIR/evidence.txt"
           '
       - name: Upload unmodified capture
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: silas-v1.0.2-appimage-catalog-screenshot
+          name: silas-v1.0.2-appimage-catalog-clean-screenshot
           path: ${{ runner.temp }}/catalog-capture/
           if-no-files-found: error
           retention-days: 7
