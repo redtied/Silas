@@ -44,9 +44,9 @@
 <section class="hero">
 <div class="wrap scene">
 <div class="copy">
-<a class="release mono" href="#updates"><span class="light"></span>Silas v1.0.1 <span class="dash"></span> Что нового <svg><use href="#chev"/></svg></a>
+<a class="release mono" href="#updates"><span class="light"></span>Silas v1.0.2 <span class="dash"></span> Что нового <svg><use href="#chev"/></svg></a>
 <h1>Один браузер.<br><span class="silver"><svg class="loop" viewBox="0 0 108 54" role="img" aria-label="Неограниченное число"><defs><linearGradient id="steel" x2="0.8" y2="1"><stop stop-color="#878996"/><stop offset=".35" stop-color="white"/><stop offset=".62" stop-color="#a1a1b0"/><stop offset="1" stop-color="#ebebf4"/></linearGradient></defs><path d="M54 27C43 14 36 6 25 6 0 6 0 48 25 48 45 48 62 6 82 6c27 0 27 42 0 42-11 0-18-9-28-21Z" stroke="url(#steel)" stroke-width="11"/></svg> профилей.</span></h1>
-<p>Антидетект-браузер с открытым кодом. Свои cookies, отпечаток и прокси у каждого профиля.</p>
+<p>Браузер с открытым кодом для независимых профилей. Раздельные cookies, сессии и сетевые настройки.</p>
 <div class="actions"><button data-download class="primary"><svg><use href="#down"/></svg>Скачать Silas</button><a class="tour" href="#profiles">Как это работает <svg><use href="#arrow"/></svg></a></div>
 <div class="systems mono">Бесплатно <span>/</span> Windows <span>·</span> macOS <span>·</span> Linux</div>
 </div>
@@ -103,7 +103,7 @@
 <div><strong>Как настроить</strong><p>В разделе «Сон вкладок» измените время ожидания или выберите «Никогда». Для целых профилей есть отдельный таймер. <button data-read="sleep">Подробнее</button></p></div>
 </div></section>
 <section id="features" class="wrap part">
-<div class="fig mono"><span><em>03</em> / Возможности</span><span>Silas v1.0.1</span></div>
+<div class="fig mono"><span><em>03</em> / Возможности</span><span>Silas v1.0.2</span></div>
 <div class="intro"><h2>Возможности Silas</h2><p>Какие данные разделяются между профилями, как настроить сеть и что происходит при смене устройства.</p></div>
 <div class="reader" id="catalog"></div><div class="boundary"><h3>Что разделено между профилями?</h3><div class="dataRows"></div></div>
 </section>
@@ -122,11 +122,11 @@
 <div><h3>Silas Pro</h3><span class="price" id="amount">$5</span><p id="term">За 30 дней</p>
 <ul><li>Все возможности бесплатной версии</li><li>Групповые операции с профилями</li><li>Подключение WireGuard от вашего провайдера</li><li>Синхронизация окон, скрипты и локальный API</li><li>Импорт cookies и шаблоны стран</li><li>Панели Claude, ChatGPT и чат Nostr</li></ul>
 <div class="periods" aria-label="Срок подписки"><button aria-pressed="true">30 дней</button><button>90 дней</button><button>180 дней</button><button>365 дней</button></div>
-<small>Тарифы указаны для версии 1.0.1. Покупка оформляется в Silas. <a href="#license">Сведения о подписке</a>.</small></div>
+<small>Цены на сайте справочные. Актуальные условия и стоимость проверяйте в Silas. <a href="#license">Сведения о подписке</a>.</small></div>
 </div></section>
 <section class="wrap part" id="docs">
 <div class="fig mono"><span><em>06</em> / Инструкции</span><span>Windows / macOS / Linux</span></div>
-<div class="intro"><h2>Установка и настройка</h2><p>Выберите систему или задачу. Команды и названия разделов приведены для версии 1.0.1.</p></div>
+<div class="intro"><h2>Установка и настройка</h2><p>Выберите систему или задачу. Команды и названия разделов приведены для версии 1.0.2.</p></div>
 <div class="reader" id="manual"></div><div class="keys">
 <div><h3>Горячие клавиши</h3><div class="periods" id="keyOS"><button aria-pressed="true">Windows / Linux</button><button aria-pressed="false">macOS</button></div></div>
 <div class="keylist"></div></div>
@@ -148,8 +148,8 @@
 <div class="stack mono"><span>Chromium</span><span>Electron</span><span>TypeScript</span><span>Svelte</span></div>
 </section>
 <section class="wrap part" id="updates">
-<div class="fig mono"><span><em>09</em> / Что нового</span><span>v1.0.1</span></div>
-<div class="faq"><h2>Silas 1.0.1</h2><div><ul><li>В macOS появилась однострочная панель. Вкладки видны со второй открытой страницы.</li><li>Добавлена поддержка шрифтов Windows на Mac.</li><li>Изменён порядок определения страны при запуске VPN-профиля.</li><li>Восстановлено воспроизведение видео в Kick и других плеерах.</li><li>Появился перевод страниц через LibreTranslate и DeepL.</li><li>В Windows можно выбрать Silas браузером по умолчанию.</li></ul></div></div>
+<div class="fig mono"><span><em>09</em> / Что нового</span><span>v1.0.2</span></div>
+<div class="faq"><h2>Silas 1.0.2</h2><div><ul><li>Для Windows x64 выпускается только фирменный установщик. Отдельной портативной сборки больше нет.</li><li>Для macOS доступны отдельные DMG для Apple silicon и Intel. В Linux обновлён runtime AppImage и добавлен файл .zsync для обновлений.</li><li>Обновлены Electron и зависимости; усилена защита данных профилей, разрешений и резервных копий.</li><li>Добавлен необязательный строгий режим изоляции сайтов, который может ограничить работу некоторых страниц.</li><li>Улучшено восстановление вкладок, исправлены ошибки настроек, перевода и интерфейса.</li></ul><p>Пакеты прошли автоматические проверки сборки и запуска. Silas не гарантирует анонимность или работу каждого сайта. <a href="https://github.com/redtied/Silas/releases/tag/v1.0.2">Релиз и контрольные суммы на GitHub</a>.</p></div></div>
 </section>
 <section class="wrap part" id="support">
 <div class="fig mono"><span><em>10</em> / Поддержка</span><span>Silas</span></div>
@@ -176,6 +176,6 @@
 <dialog id="lightbox" aria-label="Просмотр темы"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
 <img alt=""><div><button id="themeBack" aria-label="Предыдущая тема">←</button><span class="mono" id="themeTitle"></span><button id="themeForward" aria-label="Следующая тема">→</button></div></dialog>
 <dialog id="downloads" aria-labelledby="dlTitle"><form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
-<div class="mono">Silas v1.0.1</div><h2 id="dlTitle">Скачать Silas</h2>
-<div class="packages"></div><p class="downloadNote">Релиз 1.0.1. В названиях некоторых файлов осталось 1.0.0. Пакеты не подписаны; скачивайте только из официального источника.</p><a class="all" href="#docs" id="installLink">Как установить Silas</a></dialog>
+<div class="mono">Silas v1.0.2</div><h2 id="dlTitle">Скачать Silas</h2>
+<div class="packages"></div><p class="downloadNote">Релиз 1.0.2. Windows — установщик, macOS — образы для двух архитектур (подпись ad-hoc, без нотариализации). Linux — AppImage, файл обновлений .zsync и DEB. Загружайте только из <a href="https://github.com/redtied/Silas/releases/tag/v1.0.2">официального релиза</a>.</p><a class="all" href="#docs" id="installLink">Как установить Silas</a></dialog>
 </body></html>
