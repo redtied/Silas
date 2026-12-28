@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.2 (unreleased candidate)
+## 1.0.2 (2026-12-28)
 
 - Fix missing translation captions and malformed autocomplete word boundaries; check every literal translation use.
 - Prevent stale settings/profile responses from replacing the visible UI, label controls for assistive technology, and await history writes on ordinary shutdown.
@@ -9,7 +9,7 @@
 - Ship only the original branded Tauri setup for Windows x64; keep the existing setup design. Back up existing portable data before moving to the installed version.
 - Stage Windows updates, reject unrelated installation folders and remove only owned program files on uninstall.
 - Use matching package and lock versions, and validate release tags and artifacts.
-- Prepare the static AppImage runtime, update metadata and .zsync sidecar.
+- Publish a Linux AppImage with the static runtime and update metadata, its .zsync sidecar and a Debian package.
 - Use the operating system's light/dark theme for a fresh installation; preserve existing settings.
 - Keep portable profile data beside the outer executable and refuse startup if portable storage is unavailable.
 - Correct inaccurate VPN, profile, permission and privacy descriptions; restore damaged Russian text.
@@ -69,8 +69,8 @@
 - Skip Windows browser registration for an explicitly isolated user-data directory, so a separate test or development copy does not replace the installed browser's registration.
 - Restrict Pro issuance requests to a valid HTTPS endpoint without embedded credentials, query, fragment or redirects. Reject unsafe addresses before loading the signing key.
 - Embed the branded Windows installer payload as a verified PE resource instead of a large compiled-in constant. Verify package contents, PE section lengths, native cookie encryption and the portable restart path.
-- Verify Linux package dependencies and AppImage update metadata. Check Mac helper and app signatures after Electron fuses have been applied; prepare separate native Intel and Apple Silicon smoke tests.
-- Test migration of synthetic data created by the actual previous published Windows browser, including profiles, selected tabs, settings, history, bookmarks, password autofill and cookies. Native cookie rewrite uses the system key store; the final installation/update flow still requires platform acceptance.
+- Verify Linux package dependencies and AppImage update metadata. Check Mac helper and app signatures after Electron fuses have been applied; run separate native Intel and Apple silicon smoke tests.
+- Test migration of synthetic data created by the actual previous published Windows browser, including profiles, selected tabs, settings, history, bookmarks, password autofill and cookies. Native cookie rewrite uses the system key store; the release CI also checked the installed Windows browser. Real-world migration and update scenarios still require further testing.
 - Record reproducible Windows workload results and the limits of the test; no performance or anonymity guarantees for arbitrary websites.
 
 - Keep password autofill matched to the exact saved web origin. Older entries remain available for manual retrieval and can be re-saved for autofill.
@@ -89,7 +89,7 @@
 
 Back up profiles and settings before updating. Install over the existing installation rather than uninstalling first. Windows portable data remains beside the original portable executable; preserve that data directory. On Mac, use the included bilingual Install.txt and approve only the verified application when macOS asks. The Mac images have ad-hoc signatures, not Developer ID signatures or notarization. Linux needs a supported desktop, a working FUSE setup for normal AppImage launch, and a protected system keyring for encrypted secrets. Do not downgrade a profile after enabling native cookie encryption.
 
-This is an unreleased candidate. The current source passed the Mac and Linux unit/build checks and local source security scans. The Mac and Linux QA packages passed structural checks; complete native installation, migration, Windows load tests and real network checks remain open. No guarantee of anonymity, identical fingerprint readings, or access to every website. Website graphics and site-specific compatibility issues are not all resolved. Final packages and public release configuration must be checked before release.
+Published on 28 December 2026. The [release CI](https://github.com/redtied/Silas/actions/runs/52154129164) passed all eight required jobs, including the Windows installer checks, Linux packaging checks and native macOS smoke tests on Intel and Apple silicon. The [release page](https://github.com/redtied/Silas/releases/tag/v1.0.2) contains the six published binary/install and update assets. These checks cover controlled cases, not every possible real-world installation, migration, workload, or network configuration. Linux was checked in CI, not on a personal Linux desktop. Silas does not guarantee anonymity, identical diagnostic readings, or access to every website. Some graphics and site-specific compatibility issues remain.
 
 ## 1.0.1
 

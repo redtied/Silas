@@ -14,7 +14,7 @@ Separate sessions · Proxy or VPN per profile · Built-in ad blocking · Local p
 
 **[Official website](https://redtied.github.io/Silas/en.html)** · **[Download for Windows, macOS or Linux](https://github.com/redtied/Silas/releases/latest)**
 
-[Features](#features) · [Test results](#checks) · [Installation](#install) · [Pro](#pro) · [Support the project](#support) · [Поддержать проект](#support-ru)
+[Features](#features) · [Privacy diagnostics](#checks) · [Installation](#install) · [Pro](#pro) · [Support the project](#support) · [Поддержать проект](#support-ru)
 
 </div>
 
@@ -72,7 +72,7 @@ Save as many profiles as you need and open only the ones you are using. The tab 
 
 ## Privacy diagnostics
 
-This candidate retains the native browser identity and restricts optional metadata. Device settings such as time zone and rendering are not fabricated. Use [BrowserLeaks](https://browserleaks.com/webrtc) and the internal profile check to inspect your own configuration; no diagnostic result guarantees anonymity or complete leak protection.
+Silas 1.0.2 retains the native browser identity and restricts optional metadata. Device settings such as time zone and rendering are not fabricated. Use [BrowserLeaks](https://browserleaks.com/webrtc) and the internal profile check to inspect your own configuration; no diagnostic result guarantees anonymity or complete leak protection.
 
 ---
 
@@ -106,7 +106,7 @@ This candidate retains the native browser identity and restricts optional metada
 
 **Disposable profiles and quick exit.** A disposable profile is removed when its session ends. The quick-exit command closes Silas and skips tab restoration at the next launch.
 
-**Memory use.** In a Windows 1.0.2 candidate test on an 8 GB machine, 10 lightweight local test tabs used 632 MiB of private committed memory, 30 used 1,242 MiB and 45 used 1,707 MiB. Putting 44 of them to sleep brought that figure down to 452 MiB. This is a controlled synthetic test, not a result for all websites.
+**Memory use.** In a pre-release Windows 1.0.2 test on an 8 GB machine, 10 lightweight local test tabs used 632 MiB of private committed memory, 30 used 1,242 MiB and 45 used 1,707 MiB. Putting 44 of them to sleep brought that figure down to 452 MiB. This is a controlled synthetic test, not a result for all websites.
 
 ### Backups and moving between computers
 
@@ -159,14 +159,14 @@ See [data and network services](PRIVACY.md#en) for the distinction between local
 
 ## Download and first launch
 
-Choose your package from the **[latest GitHub release](https://github.com/redtied/Silas/releases/latest)** or the [website](https://redtied.github.io/Silas/en.html#docs). The table shows the currently published v1.0.1 files; builds from source may be newer.
+Choose your package from the **[latest GitHub release](https://github.com/redtied/Silas/releases/latest)** or the [website](https://redtied.github.io/Silas/en.html#docs). The table links to the published [v1.0.2 release](https://github.com/redtied/Silas/releases/tag/v1.0.2), released on 28 December 2026.
 
 | System | Package | Installation |
 | --- | --- | --- |
-| Windows 10/11, x64 | `silas-setup.exe` | Run the installer for your Windows account. |
-| macOS, Apple silicon | `Silas-1.0.0-mac-arm64.dmg` | Open the disk image and drag Silas to Applications. |
-| macOS, Intel | `Silas-1.0.0-mac-x64.dmg` | Open the disk image and drag Silas to Applications. |
-| Linux, x64 | `Silas-1.0.0-linux-x86_64.AppImage` or `Silas-1.0.0-linux-amd64.deb` | Make the AppImage executable or install the Debian package with your package manager. |
+| Windows 10/11, x64 | [Silas-1.0.2-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-win-x64-setup.exe) | Run the branded installer for your Windows account. |
+| macOS, Apple silicon | [Silas-1.0.2-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-arm64.dmg) | Open the disk image and drag Silas to Applications. |
+| macOS, Intel | [Silas-1.0.2-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-x64.dmg) | Open the disk image and drag Silas to Applications. |
+| Linux, x64 | [Silas-1.0.2-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage) or [Silas-1.0.2-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-linux-amd64.deb) | Make the AppImage executable or install the Debian package with your package manager. |
 
 1. On first launch, **save your 16-digit Silas number** in a password manager. It grants access to your account. There is no email reset. Keep it out of screenshots.
 2. Select **New profile**, give it a name and choose a colour.
@@ -175,11 +175,11 @@ Choose your package from the **[latest GitHub release](https://github.com/redtie
 <details>
 <summary>Installation notes, updates and local files</summary>
 
-The packages in v1.0.1 are unsigned. Windows and macOS may display a publisher warning. Use the official release page and check the package source. Some filenames in this release still contain 1.0.0.
+The Windows release contains only the branded installer, without a portable package. The installer does not have a publisher signature. Windows and macOS may display security warnings. Download only from the official release page and compare the file's SHA-256 digest with the published digest.
 
 **macOS:** Copy Silas into Applications. Read the [installation guide](build/Install.txt) to verify the DMG and diagnose startup problems. New DMGs include this TXT file. The new build has an ad-hoc signature, not an Apple Developer ID signature or notarization. System passkeys require a future signed build with Apple's browser permission. Do not ignore security or corrupted-file warnings.
 
-On Linux, use a system keyring for saved secrets. The v1.0.1 AppImage tested by AppImageHub uses the system C library and legacy FUSE2 runtime. Source builds for 1.0.2 use a modern runtime and produce `Silas-1.0.2-x86_64.AppImage`, its `.zsync` sidecar and a Debian package. These are expected build outputs, not yet published release assets. Back up profiles before updating.
+On Linux, use a system keyring for saved secrets. The v1.0.2 release includes a modern AppImage runtime, the [Silas-1.0.2-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage.zsync) update sidecar and a Debian package. The AppImageHub review of this new release is still pending. Back up profiles before updating.
 
 | System | Default data location |
 | --- | --- |
@@ -301,7 +301,7 @@ Check that the network matches the one listed for the address.
 
 **[Официальный сайт](https://redtied.github.io/Silas/)** · **[Скачать для Windows, macOS или Linux](https://github.com/redtied/Silas/releases/latest)**
 
-[Возможности](#features-ru) · [Результаты проверок](#checks-ru) · [Установка](#install-ru) · [Pro](#pro-ru) · [Поддержать проект](#support-ru)
+[Возможности](#features-ru) · [Диагностика приватности](#checks-ru) · [Установка](#install-ru) · [Pro](#pro-ru) · [Поддержать проект](#support-ru)
 
 </div>
 
@@ -393,7 +393,7 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 **Одноразовые профили и быстрый выход.** Одноразовый профиль удаляется по завершении сессии. Команда быстрого выхода закрывает Silas и отключает восстановление вкладок при следующем запуске.
 
-**Расход памяти.** В тесте кандидата 1.0.2 на Windows с 8 ГБ RAM десять лёгких локальных вкладок занимали 632 МиБ частной выделенной памяти, 30 вкладок - 1242 МиБ, 45 - 1707 МиБ. После сна 44 вкладок осталось 452 МиБ. Это синтетический тест, а не результат для любых сайтов.
+**Расход памяти.** В предрелизном тесте 1.0.2 на Windows с 8 ГБ RAM десять лёгких локальных вкладок занимали 632 МиБ частной выделенной памяти, 30 вкладок - 1242 МиБ, 45 - 1707 МиБ. После сна 44 вкладок осталось 452 МиБ. Это синтетический тест, а не результат для любых сайтов.
 
 ### Резервные копии и перенос данных
 
@@ -446,14 +446,14 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 ## Скачать и запустить
 
-Выбери файл в **[последнем релизе GitHub](https://github.com/redtied/Silas/releases/latest)** или на [сайте](https://redtied.github.io/Silas/#docs). В таблице приведены файлы опубликованной версии 1.0.1; сборки из исходников могут отличаться.
+Выбери файл в **[последнем релизе GitHub](https://github.com/redtied/Silas/releases/latest)** или на [сайте](https://redtied.github.io/Silas/#docs). В таблице прямые ссылки на файлы [релиза v1.0.2](https://github.com/redtied/Silas/releases/tag/v1.0.2) от 28 декабря 2026 года.
 
 | Система | Файл | Установка |
 | --- | --- | --- |
-| Windows 10/11, x64 | `silas-setup.exe` | Запусти установщик под своей учётной записью. |
-| macOS, Apple silicon | `Silas-1.0.0-mac-arm64.dmg` | Открой образ и перетащи Silas в «Программы». |
-| macOS, Intel | `Silas-1.0.0-mac-x64.dmg` | Открой образ и перетащи Silas в «Программы». |
-| Linux, x64 | `Silas-1.0.0-linux-x86_64.AppImage` или `Silas-1.0.0-linux-amd64.deb` | Разреши запуск AppImage или установи пакет через менеджер пакетов. |
+| Windows 10/11, x64 | [Silas-1.0.2-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-win-x64-setup.exe) | Запусти фирменный установщик под своей учётной записью. |
+| macOS, Apple silicon | [Silas-1.0.2-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-arm64.dmg) | Открой образ и перетащи Silas в «Программы». |
+| macOS, Intel | [Silas-1.0.2-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-x64.dmg) | Открой образ и перетащи Silas в «Программы». |
+| Linux, x64 | [Silas-1.0.2-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage) или [Silas-1.0.2-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-linux-amd64.deb) | Разреши запуск AppImage или установи пакет через менеджер пакетов. |
 
 1. При первом запуске **сохрани 16-значный номер Silas** в менеджере паролей. Он даёт доступ к аккаунту. Восстановить номер по почте нельзя. Скрой его на скриншотах.
 2. Выбери «Новый профиль», придумай имя и задай цвет.
@@ -462,11 +462,11 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 <details>
 <summary>Особенности установки, обновления и папки с данными</summary>
 
-У пакетов версии 1.0.1 пока нет цифровой подписи. Windows и macOS могут показать предупреждение об издателе. Скачивай сборки с официальной страницы релизов. В названиях некоторых файлов этого выпуска осталась версия 1.0.0.
+Для Windows выпущен только фирменный установщик, без портативного пакета. У установщика пока нет подписи издателя. Windows и macOS могут показать предупреждения безопасности. Скачивай файлы с официальной страницы релизов и сверяй SHA-256 файла с опубликованной контрольной суммой.
 
 **macOS:** Перетащи Silas в «Программы». В [инструкции по установке](build/Install.txt) есть команды для проверки образа и диагностики ошибок запуска. В новых DMG этот TXT лежит рядом с приложением. У новой сборки подпись ad-hoc, без Apple Developer ID и нотариализации. Системные ключи доступа требуют будущей подписанной сборки с разрешением Apple для браузеров. Не игнорируй предупреждения о вредоносном ПО или о повреждении файла.
 
-На Linux для сохранения секретов понадобится системное хранилище ключей. AppImage версии 1.0.1, проверенный AppImageHub, использует системную libc и старый runtime FUSE2. Сборка из исходников 1.0.2 использует современный runtime и формирует `Silas-1.0.2-x86_64.AppImage`, отдельный `.zsync` и пакет DEB. Это ожидаемые результаты сборки, пока не опубликованные файлы релиза. Перед обновлением сделай резервную копию профилей.
+На Linux для сохранения секретов понадобится системное хранилище ключей. В релизе v1.0.2 опубликованы AppImage с современным runtime, файл [Silas-1.0.2-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage.zsync) для обновлений и пакет DEB. Проверка нового релиза в AppImageHub ещё не завершена. Перед обновлением сделай резервную копию профилей.
 
 | Система | Папка данных по умолчанию |
 | --- | --- |
