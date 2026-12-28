@@ -1,0 +1,71 @@
+name: AppImage catalog screenshot
+on:
+  push:
+    branches: ['qa/appimage-catalog-screenshot']
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install ordinary Linux desktop test dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11 gnome-keyring libsecret-tools imagemagick jq libgtk-3-0t64 libnss3 libxss1 libasound2t64 libgbm1
+      - name: Download and verify published AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/silas-catalog" "$RUNNER_TEMP/catalog-capture"
+          cd "$RUNNER_TEMP/silas-catalog"
+          curl --fail --location --retry 3 --output Silas-1.0.2-x86_64.AppImage https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage
+          echo "91194c634a4eaf8f63baab305cfa89476971010f171292085b33cda28c2eb646  Silas-1.0.2-x86_64.AppImage" | sha256sum --check
+          chmod 755 Silas-1.0.2-x86_64.AppImage
+      - name: Capture actual AppImage with a disposable Secret Service
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/silas-catalog"
+          export CAPTURE_DIR="$RUNNER_TEMP/catalog-capture"
+          export IMAGE="$root/Silas-1.0.2-x86_64.AppImage"
+          export PROFILE="$root/profile"
+          export HOME="$root/home" XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_RUNTIME_DIR="$root/runtime" XDG_CURRENT_DESKTOP=GNOME
+          mkdir -m 700 -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR" "$PROFILE"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            umask 077
+            unset GNOME_KEYRING_CONTROL
+            pw="$(openssl rand -hex 32)"
+            printf "%s" "$pw" | timeout 20s gnome-keyring-daemon --daemonize --unlock --components=secrets >/dev/null
+            unset pw
+            printf "%s" "silas-synthetic-marker" | timeout 20s secret-tool store --label="Silas catalog test" application silas-ci purpose capture
+            test "$(timeout 20s secret-tool lookup application silas-ci purpose capture)" = "silas-synthetic-marker"
+            echo "PASS: real isolated Secret Service round-trip"
+            port="$(python3 -c "import socket; s=socket.socket(); s.bind((\"127.0.0.1\",0)); print(s.getsockname()[1]); s.close()")"
+            "$IMAGE" --appimage-extract-and-run --user-data-dir="$PROFILE" --remote-debugging-address=127.0.0.1 --remote-debugging-port="$port" --disable-gpu >/dev/null 2>&1 &
+            app_pid=$!
+            trap "kill $app_pid 2>/dev/null || true" EXIT
+            ready=0
+            for i in $(seq 1 90); do
+              if ! kill -0 "$app_pid" 2>/dev/null; then echo "AppImage exited before capture"; exit 1; fi
+              if test -f "$PROFILE/.silas-cookie-encryption-v1" &&
+                 curl -fsS --max-time 2 "http://127.0.0.1:$port/json/list" 2>/dev/null |
+                   jq -e "any(.[]; .url | endswith(\"/renderer/index.html\")) and any(.[]; .url | endswith(\"/startpage/welcome.html\"))" >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "$ready" = 1
+            echo "PASS: native cookie encryption marker and actual renderer/welcome targets"
+            sleep 3
+            import -window root "$CAPTURE_DIR/Silas-v1.0.2-linux-AppImage.png"
+            test -s "$CAPTURE_DIR/Silas-v1.0.2-linux-AppImage.png"
+            printf "%s\n" "Published v1.0.2 AppImage SHA-256 verified" "Isolated Secret Service round-trip and native cookie encryption startup marker passed" "Captured real Xvfb desktop; fresh disposable profile; no personal account used" > "$CAPTURE_DIR/evidence.txt"
+          '
+      - name: Upload unmodified capture
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: silas-v1.0.2-appimage-catalog-screenshot
+          path: ${{ runner.temp }}/catalog-capture/
+          if-no-files-found: error
+          retention-days: 7
