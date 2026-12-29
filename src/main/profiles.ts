@@ -5,6 +5,7 @@
 import { app } from 'electron'
 import { join, isAbsolute } from 'node:path'
 import { randomInt } from 'node:crypto'
+import { fromDbBySeed } from '../fingerprint/device-db'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, renameSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { labelBy, cleanLabel } from '../shared/color'
@@ -14,7 +15,7 @@ import { tr } from '../shared/i18n'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 import { ProfileIds, validProfileId } from './profile-ids'
 import { markForDeletion, pendingDeletionIds, pendingExplicitDeletions, markExplicitDeletion } from './one-time'
-import { validTimezone } from './profile-settings'
+import { sanitizeProfileSettings, validTimezone } from './profile-settings'
 import { defaultDownloadFolder, downloadsConflict, usesAnotherDefaultFolder } from './download-paths'
 
 const newSeed = () => randomInt(1, 2 ** 31)
@@ -29,6 +30,17 @@ function cleanGeo(gg: unknown): Geo | undefined {
 
 // Shared values a profile can "touch by itself": by them the panel labels a field "own" or "from Silas settings"
 const SHARED_KEYS = ['mode', 'syncZone', 'syncLanguage', 'geoByCountry', 'hideWebrtc', 'clientHints']
+
+/**
+ * A new "Anti-detect" profile on Windows gets a device database row (fingerprint/device-db.ts) ONCE and keeps it. Profiles created earlier have
+ * no row, and they stay on the old seed scheme: otherwise sites that already saw them would notice a change of computer.
+ */
+function assignDb(p: Profile): void {
+  if (p.mode !== 'profiles') return
+  const ff = p.fp ?? {}
+  if (ff.baza !== undefined || (ff.device && ff.device !== 'win')) return
+  p.fp = { ...ff, baza: fromDbBySeed(p.seed).id }
+}
 
 export interface PreparedProfile { draft:Profile; previous?:Profile; image?:{name:string;data:Buffer} }
 export class Profiles {
@@ -62,7 +74,7 @@ export class Profiles {
         // We bring the name and mode to a valid form right here: below they go to the UI and the layout, not to checks
         for (const p of this.list) {
           if (typeof p.name !== 'string' || !p.name.trim()) p.name = tr('m.profiles.profile', { id: String(p.id) })
-          p.mode = 'privacy'
+          if (p.mode !== 'privacy' && p.mode !== 'profiles') p.mode = 'privacy'
         }
       }
     } catch {
@@ -72,7 +84,7 @@ export class Profiles {
     this.ids = new ProfileIds(app.getPath('userData'), [...this.list.map(p => p.id), ...pendingDeletionIds(), ...pendingExplicitDeletions().map(p=>p.id)])
     if (this.list.length === 0) {
       const id = this.ids.allocate()
-      this.list.push({ id, name: tr('sapp.obrazetsProfil'), mode: 'privacy', seed: newSeed(), mark: labelBy(0), syncZone: false, hideWebrtc: true, geoByCountry: false, clientHints: false, own: [] })
+      this.list.push({ id, name: tr('sapp.obrazetsProfil'), mode: 'privacy', seed: newSeed(), mark: labelBy(0), syncZone: true, hideWebrtc: true, geoByCountry: true, clientHints: true, own: [] })
     }
     // Something was discarded: we honestly say so in the log: the user must have a chance to understand why there are fewer profiles.
     // Only when the file EXISTED and had more records than survived: on first launch and with an empty file there is nothing to say.
@@ -87,7 +99,6 @@ export class Profiles {
       if (typeof p.hideWebrtc !== 'boolean') p.hideWebrtc = true
       if (typeof p.geoByCountry !== 'boolean') p.geoByCountry = true
       if (typeof p.clientHints !== 'boolean') p.clientHints = true
-      p.syncZone=false; p.syncLanguage=false; p.geoByCountry=false; p.clientHints=false
       if(p.mode!=='privacy'||p.strictIsolation!==true)delete p.strictIsolation
       if(p.mode!=='privacy'||p.blockSharedWorker!==true)delete p.blockSharedWorker
       // proxy: {type,user,pass} -> {type,login}; the password is taken from the plain JSON, from then on it lives in secrets.bin
@@ -145,13 +156,13 @@ export class Profiles {
     const id = this.ids.allocate()
     if (oneTime && !markForDeletion([id])) throw new Error('Temporary profile cleanup could not be reserved')
     const p: Profile = {
-      id, name: name.trim() || tr('m.profiles.profile', { id: String(id) }), mode: 'privacy', seed: newSeed(), mark: labelBy(id - 1),
-      syncZone: false, syncLanguage: false, hideWebrtc: dd.hideWebrtc, geoByCountry: false, clientHints: false, own: [],
-
+      id, name: name.trim() || tr('m.profiles.profile', { id: String(id) }), mode: dd.mode, seed: newSeed(), mark: labelBy(id - 1),
+      syncZone: dd.syncZone, syncLanguage: dd.syncLanguage !== false, hideWebrtc: dd.hideWebrtc, geoByCountry: dd.geoByCountry, clientHints: dd.clientHints, own: [],
+      ...(dd.mode === 'profiles' && dd.fp ? { fp: structuredClone(dd.fp) } : {}), // shared fingerprint values: a copy, the profile keeps its own from then on
       ...(proxyCfg ? { proxy: proxyCfg.proxy, proxyGeo: proxyCfg.proxyGeo } : {}),
       ...(oneTime ? { oneTime: true } : {}),
     }
-
+    assignDb(p)
     return {draft:p}
   }
 
@@ -217,6 +228,7 @@ export class Profiles {
       if (!Number.isInteger(px.port) || px.port < 1 || px.port > 65535) return tr('m.profiles.proxyPort165535')
       proxy = { type: px.type, host, port: px.port, ...(px.login ? { login: short(px.login, 200) } : {}), ...(Number.isInteger(px.libraryId) ? { libraryId: px.libraryId } : {}) }
     }
+    const fp = sanitizeProfileSettings(vv.fp)
     const has = vv.id !== undefined ? this.find(vv.id) : undefined
     if (vv.id !== undefined && !has) return tr('m.profiles.profileNotFound')
     if(has&&this.editing(has.id))return tr('m.profiles.saveBusy')
@@ -226,8 +238,8 @@ export class Profiles {
     const mark = cleanLabel(vv.mark, has?.mark ?? labelBy(p.id - 1))
     // We store the proxy geo only while a proxy exists; otherwise it would speak about someone else's IP
     const proxyGeo = proxy ? cleanGeo(vv.proxyGeo) : undefined
-    Object.assign(p, { name: nameText, mode: 'privacy', proxy, proxyGeo, fp: undefined, notes: short(vv.notes, 500), group: short(vv.group, 40).trim() || undefined, mark, syncZone: false, syncLanguage: false, hideWebrtc: vv.hideWebrtc !== false, geoByCountry: false, clientHints: false })
-
+    Object.assign(p, { name: nameText, mode: vv.mode, proxy, proxyGeo, fp, notes: short(vv.notes, 500), group: short(vv.group, 40).trim() || undefined, mark, syncZone: vv.syncZone !== false, syncLanguage: vv.syncLanguage !== false, hideWebrtc: vv.hideWebrtc !== false, geoByCountry: vv.geoByCountry !== false, clientHints: vv.clientHints !== false })
+    if (!has) assignDb(p) // the profile was created via the editor: it gets a database row too
     // Which shared values the user touched: only known keys; an old profile without own has no labels
     if (Array.isArray(vv.own)) p.own = vv.own.filter((kk) => SHARED_KEYS.includes(kk))
     // Proxy rotation and "keep no history" are simple profile flags; we store them only when on, so as not to bloat the file
@@ -347,6 +359,13 @@ export class Profiles {
    * and waits for a FULL form, while here one field changes for dozens of profiles at once.
    * We set the proxy as a reference to a library entry (libraryId): the password stays in the library, it is not copied into the profile.
    */
+  /** Fingerprint and notes in one field: needed by the import (bridge-import.ts): it creates a profile and pours data into it. */
+  setFingerprint(id: number, fp: Profile['fp']): void {
+    const p = this.find(id)
+    if (!p) return
+    if (fp && Object.keys(fp).length) p.fp = fp; else delete p.fp
+    this.save()
+  }
   setNotes(id: number, text: string): void {
     const p = this.find(id)
     if (!p) return

@@ -78,7 +78,6 @@ async function refresh() {
 overlay({
   async startUp(ss) {
     const my = ++S.startUp; ++S.render
-    S.libChecks=new Map();S.libChecking=null
     for (const vv of ['iveil']) $(vv).classList.remove('open')
     S.section = ss.section in SECTIONS() ? ss.section : 'account'
     S.element = typeof ss.element === 'string' ? ss.element : ''

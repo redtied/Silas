@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH, type ProfileInput } from '../shared/ipc'
 import { tr } from '../shared/i18n'
+import { checkProxy } from './proxycheck'
 import { HEADER_HEIGHT, PLATE_HEIGHT, TAB_ROW_HEIGHT, MAC_TABS_HEIGHT } from '../shared/tokens'
 import { Tabs, NO_PROFILE, type SleepingTabs } from './tabs'
 import { Menu } from './menu'
@@ -42,7 +43,7 @@ import type { History } from './history'
 
 export interface Shared { downloads: Downloads; profiles: Profiles; secrets: Secrets; library: Library; settings: Settings; sess: SessionObj; themes: Themes; account: SilasAccount; exceptions: CertificateExceptions; permissions: Permissions; rules: SiteRules; extensions: Extensions; passwords: Passwords; history: History
   /** VPN inside a profile (main/vpn.ts): a tunnel in its own process, out comes a local SOCKS5 for this profile */
-  vpn?: { profilePort(nameText: string, profile: number): Promise<number>; halt(profile: number): void; list(): Array<{ nameText: string }>; live(): Array<{ profile:number; nameText:string; port:number }> }
+  vpn?: { profilePort(nameText: string, profile: number): Promise<number>; halt(profile: number): void; list(): Array<{ nameText: string }> }
   /** Profile wallet (main/wallet.ts): what the page starts with if the wallet is on */
   wallet?: { state(profile: number): { linked: boolean; address: string; networkId: string } }
   /** What to do BEFORE panic (hotkeys: "close everything at once"). Panic exits via app.exit, and before-quit will not happen. */
@@ -107,7 +108,8 @@ export class SilasWindow {
       hasWindowUnderCursor: (profile) => windows.hasWindowUnder(this, profile),
       // The VPN tunnel is a Pro feature: when Pro ends no new tunnel comes up (the profile stays fail-closed: its pages do not open, they never go direct)
       vpnNames: () => oo.vpn?.list().map((zz) => zz.nameText) ?? [],
-      vpn: { profilePort: async (name, profile) => { await windows.proReady; if (!windows.hasPro()) throw new Error(tr('m.bridge-pro.proFeature')); return oo.vpn!.profilePort(name, profile) }, halt: (profile) => oo.vpn?.halt(profile) }, wallet: oo.wallet })
+      vpnExitWait: (profile) => windows.waitTunnelExit(profile),
+      vpn: { profilePort: async (name, profile) => { await windows.proReady; if (!windows.hasPro()) throw new Error(tr('m.bridge-pro.proFeature')); const port = await oo.vpn!.profilePort(name, profile); windows.prepareTunnelExit(profile, port); return port }, halt: (profile) => oo.vpn?.halt(profile) }, wallet: oo.wallet })
     this.tabList.attachHeader(this.ui.webContents)
     // Extensions for the header: what is ACTUALLY loaded into the active profile's partition, plus its pins.
     // We compute here, not in tabs: partitions and profiles are the window's concern, tabs need not know about them.
@@ -337,6 +339,28 @@ export class Windows {
 
   // Whether Pro is live and how many unread in chat. Supplied by index.ts AFTER windows are created: the license and chat there
   // are created later than windows, and the side panel and header need this only during operation, not when building a window.
+  // The exit address shown in the header (the chip) must be the REAL exit of the tunnel that is up now, not a number remembered from some earlier check of another config
+  // (the owner saw an address that was not the VPN's). Once per tunnel port we ask ip-api THROUGH the tunnel and write the result into the profile.
+  private exitChecks = new Map<number, { port: number; ready: Promise<void> }>()
+  waitTunnelExit(profile: number): Promise<void> { return this.exitChecks.get(profile)?.ready ?? Promise.resolve() }
+  prepareTunnelExit(profile: number, port: number): void {
+    if (this.exitChecks.get(profile)?.port === port) return
+    const ready = Promise.resolve().then(async () => {
+      try { await this.noteTunnelExit(profile, port) } catch {
+        if (this.exitChecks.get(profile)?.ready === ready) this.exitChecks.delete(profile)
+      }
+    })
+    this.exitChecks.set(profile, { port, ready })
+  }
+  async noteTunnelExit(profile: number, port: number): Promise<void> {
+    const px = this.shared.profiles.find(profile)?.proxy
+    if (!px || px.type !== 'vpn') return
+    // The tunnel's first seconds are flaky (the handshake may still be settling): three tries, because the first page waits for this answer to get its time zone.
+    let rr = await checkProxy(px, null, `socks5://127.0.0.1:${port}`)
+    for (let k = 0; k < 2 && !(rr.ok && rr.geo); k++) { await new Promise((r) => setTimeout(r, 1500)); rr = await checkProxy(px, null, `socks5://127.0.0.1:${port}`) }
+    if (rr.ok && rr.geo && this.exitChecks.get(profile)?.port === port && this.shared.profiles.find(profile)?.proxy?.vpn === px.vpn) { this.shared.profiles.writeGeo(profile, rr.geo); for (const oo of this.list) oo.tabList.refreshState() }
+    if (!(rr.ok && rr.geo)) throw new Error('VPN exit lookup failed')
+  }
   hasPro: () => boolean = () => false
   /** Resolves when the first license check has finished: before it hasPro() is false for everyone, and a VPN tab must not be refused because of that. */
   proReady: Promise<unknown> = Promise.resolve()

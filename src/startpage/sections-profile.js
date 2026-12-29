@@ -34,10 +34,10 @@ function avatarPreviewUrl2() {
 }
 
 // A secret field: the value is not shown until the user asks. A change writes a string to the draft ('' = delete the secret).
-function secretField(nameText, widthPx = 200, changed) {
+function secretField(nameText, widthPx = 200) {
   const dd = S.draft, has = S.data[nameText]
   let displayed = false
-  const i = field('', (v) => { if(dd[nameText]===v)return; dd[nameText] = v; changed?.() }, { widthPx, type: 'password', placeholder: has ? tr('sprof.saved') : '' })
+  const i = field('', (v) => { dd[nameText] = v }, { widthPx, type: 'password', placeholder: has ? tr('sprof.saved') : '' })
   const show = button(tr('acc.set.show'), async () => {
     if (displayed) { i.type = 'password'; if (dd[nameText] === undefined) i.value = ''; displayed = false; show.textContent = tr('acc.set.show'); return }
     // the value is set programmatically: the input event does not fire, the draft stays "unchanged"
@@ -77,7 +77,7 @@ const PROFILE_SECTIONS = {
         block(tr('pv.title'), tr('pv.openHint'), line('', '', button(tr('pv.open'), () => bridge.openCheck(), 'choice'))),
         blocks_permissions(dd),
         blocks_passwords(),
-
+        blocks_warmup(),
         blocks_never(),
         ...blocks_history(dd),
         blocks_disk(dd),
@@ -91,19 +91,99 @@ const PROFILE_SECTIONS = {
   },
   // ---------------- Fingerprint ----------------
   fingerprint: {
-    header2: tr("sapp.fingerprint"), under: () => tr("hdr.mode.privacy"),
+    header2: tr('sapp.fingerprint'), under: () => tr('sprof.profileMode', { p1: S.draft?.name ?? '', p2: MODES[S.draft?.mode] ?? '' }),
     async prepare() { S.values = await fingerprintPreview() },
     bodyData() {
-      const dd = S.draft, zz = S.values
+      const dd = S.draft, zz = S.values, oo = S.options, manual = dd.mode === 'profiles'
+      const fixedGraphics = ['mac', 'android', 'ios'].includes(dd.fp.device)
+      const systemHardware = !fixedGraphics && dd.fp.systemHardware === true
+      const locales = [['system', tr('fp.src.system')], ...oo.languages.map((ll, i) => [String(i), ll.join(', ')])]
+      if (!locales.some(([, label]) => label === zz.languages)) locales.unshift(['current', zz.languages])
+      // [caption, key in d.fp, shown value, options [value, caption], how to choose into d.fp, how to find the current option]
+      const scr = oo.screens.map((s, i) => [String(i), `${s.width} × ${s.height}`])
+      const FIELDS = [
+        [tr('sapp.languages'), 'languages', zz.languages, locales, (v) => {
+          if (v === 'system') { dd.fp.systemLanguage = true; delete dd.fp.languages }
+          else if (v !== 'current') { delete dd.fp.systemLanguage; dd.fp.languages = oo.languages[+v] }
+        }],
+        [tr('pv.screen'), 'screen', zz.screen, scr, (v) => (dd.fp.screen = { ...oo.screens[+v] })],
+        [tr('sapp.cpuCores'), 'cores', zz.cores, oo.cores.map((n) => [String(n), `${n} ${declineCores(n)}`]), (v) => (dd.fp.cores = +v)],
+        [tr('sprof.memory'), 'memory', zz.memory, oo.memory.map((n) => [String(n), tr('sprof.gb', { n: n })]), (v) => (dd.fp.memory = +v)],
+        [tr('sapp.graphicsCard'), 'gpu', zz.gpu, oo.gpus.map((gg, i) => [String(i), gg]), (v) => (dd.fp.gpu = +v)],
+        [tr('pv.tz'), 'timezone', zz.timezone, oo.timezones.map((tt) => [tt, tt]), (v) => (dd.fp.timezone = v)],
+      ]
+      const change = async () => { await refreshPreview(); await refresh() }
+      const valueRow2 = ([signature, key, displayed, variants, set]) => {
+        const byHand = dd.fp[key] !== undefined || (key === 'languages' && dd.fp.systemLanguage === true)
+        const ll = makeEl('div', 'left'); ll.append(makeEl('div', 'nm', signature))
+        let rightOne
+        const graphics = key === 'screen' || key === 'gpu'
+        if (!manual || (fixedGraphics && graphics) || (systemHardware && (graphics || key === 'cores' || key === 'memory'))) {
+          rightOne = makeEl('div', 'value', displayed)
+        } else if (byHand) {
+          const curr = (variants.find(([, tt]) => tt === displayed) ?? variants[0])[0]
+          rightOne = dropdown(variants, curr, (v) => { set(v); markChanged(); change() }).el
+          const rr = makeEl('div', 'manual'); rr.append(tr('sprof.manual'))
+          const u = makeEl('u', '', tr('sprof.backRandom')); u.onclick = () => { delete dd.fp[key]; if (key === 'languages') delete dd.fp.systemLanguage; markChanged(); change() }
+          rr.append(u); ll.append(rr)
+        } else {
+          // A dropdown with ready options is visible at once: choosing another value makes the field "own"; until touched it is from the seed
+          const curr = (variants.find(([, tt]) => tt === displayed) ?? variants[0])[0]
+          rightOne = dropdown(variants, curr, (v) => { if (v === curr) return; set(v); markChanged(); change() }).el
+          rightOne.dataset.z = key
+          ll.append(makeEl('div', 'manual', key === 'timezone' ? zz.timezoneSource === 'system' ? tr('sprof.systemTimeZonePickOwn') : tr('sprof.sistemnyPoyas', { src: sourceTitle(zz.timezoneSource) }) : tr('sprof.randomUniqueProfilePickOwn')))
+        }
+        const s = makeEl('div', 'row'); s.append(ll, rightOne); return s
+      }
+      const modes = makeEl('div', 'password')
+      for (const [kk, tt] of Object.entries(MODES)) {
+        modes.append(button(tt, async () => { dd.mode = kk; if(kk!=='privacy'){dd.strictIsolation=false;dd.blockSharedWorker=false;} touch('mode'); markChanged(); await refreshPreview(); await refresh() }, dd.mode === kk ? 'main' : ''))
+      }
+      const seed = makeEl('div', 'password'); seed.append(makeEl('div', 'value', zz.seedHex))
+      seed.append(button(tr('ctx.copy'), async () => { try { await navigator.clipboard.writeText(zz.seedHex) } catch { /* the clipboard is unavailable */ } }, 'choice'))
+      // The consistency summary: all fingerprint layers must describe one machine in one country
+      const digest = block(tr('pv.consTitle'), zz.summary.ok ? tr('sprof.everythingMatchesUaHeadersUseragentdata') : tr('sprof.thereMismatchesSiteMayNotice'),
+        ...zz.summary.lines.map((ss) => {
+          // The status is an icon (inline SVG), not a character: check / ! / dot
+          const val = makeEl('div', 'value'); val.style.cssText = 'display:inline-flex;align-items:center;gap:6px'
+          val.append(svg(ss.status === 'ok' ? 'm5 12 5 5 9-10' : ss.status === 'warn' ? 'M12 7v6M12 17h.01' : 'M12 12h.01', 14, 2), ss.value)
+          const markStyle = line(ss.nameText, '', val)
+          if (ss.status === 'warn') markStyle.style.color = 'var(--danger)'
+          return markStyle
+        }))
       return [
-        block(tr("privacy.nativeTitle"), tr("privacy.nativeBody"),
-          line(tr("pv.tz"), "", makeEl("div", "value", zz?.timezone ?? "-"))),
-        block(tr("sprof.strictIsolation"), tr("sprof.strictIsolationBody"),
-          line(tr("sprof.strictIsolationToggle"), tr("sprof.strictIsolationWarning"),
-            switchEl(dd.strictIsolation===true, vv=>{dd.strictIsolation=vv;markChanged()}))),
-        block(tr("sprof.sharedWorkerTitle"), tr("sprof.sharedWorkerBody"),
-          line(tr("sprof.sharedWorkerToggle"), tr("sprof.sharedWorkerWarning"),
-            switchEl(dd.blockSharedWorker===true, vv=>{dd.blockSharedWorker=vv;markChanged()}))),
+        block(tr('sprof.mode'), tr('sprof.privacyOneLikeEveryoneElse'),
+          sharedRow('mode', tr('sapp.fingerprintMode'), '', modes, async () => { await refreshPreview(); await refresh() })),
+        dd.mode==='privacy' ? block(tr('sprof.strictIsolation'), tr('sprof.strictIsolationBody'),
+          line(tr('sprof.strictIsolationToggle'), tr('sprof.strictIsolationWarning'),
+            switchEl(dd.strictIsolation===true, vv=>{dd.strictIsolation=vv;markChanged()}))) : null,
+        dd.mode==='privacy' ? block(tr('sprof.sharedWorkerTitle'), tr('sprof.sharedWorkerBody'),
+          line(tr('sprof.sharedWorkerToggle'), tr('sprof.sharedWorkerWarning'),
+            switchEl(dd.blockSharedWorker===true, vv=>{dd.blockSharedWorker=vv;markChanged()}))) : null,
+        block(tr('sprof.whatSiteSees'), manual ? tr('sprof.valuesBuiltFromProfileS') : tr('sprof.privacyModeFingerprintSharedNot'),
+          // The device database: a consistent "screen + GPU + cores + memory" set in one choice (fingerprint/device-db.ts). Only for a Windows profile
+          manual && !fixedGraphics && !systemHardware && oo.base2?.length ? line(tr('baza.title'), tr('baza.hint'), dropdown([['', tr('baza.none')], ...oo.base2.map((hh) => [hh.id, hh.nameText])], dd.fp.baza || '', (v) => { if (v) { dd.fp.baza = v; delete dd.fp.screen; delete dd.fp.gpu; delete dd.fp.cores; delete dd.fp.memory } else delete dd.fp.baza; markChanged(); change() }).el) : null,
+          manual ? line(tr('dev.title'), tr('dev.hint'), dropdown([['win', 'Windows'], ['mac', tr('dev.mac')], ['android', tr('dev.android')], ['ios', tr('dev.ios')]], ['mac', 'android', 'ios'].includes(dd.fp.device) ? dd.fp.device : 'win', (v) => { if (v === 'mac' || v === 'android' || v === 'ios') dd.fp.device = v; else delete dd.fp.device; markChanged(); change() }).el) : null,
+          manual && !fixedGraphics ? line(tr('sprof.systemHardware'), tr('sprof.systemHardwareHint'), switchEl(systemHardware, (enabled) => {
+            if (enabled) dd.fp.systemHardware = true
+            else delete dd.fp.systemHardware
+            markChanged(); change()
+          })) : null,
+          FIELDS.map(valueRow2),
+          line(tr('sprof.seed'), manual ? tr('sprof.sameFingerprintEveryLaunchProfile') : tr('sprof.seedNotUsedPrivacyMode'), seed)),
+        digest,
+        // The country template (Pro): language, zone and screen in one choice. It works only in "Anti-detect": in "Privacy"
+        // the fingerprint is shared and cannot be tuned by the very nature of the mode.
+        manual ? blocks_template(dd) : null,
+        manual ? block(tr('sprof.regenerate'), tr('sprof.newSeedGivesNewSet'),
+          button(tr('sprof.generateNewFingerprint'), async () => {
+            dd.seed = await bridge.newSeed()
+            // Manual values belong to the old set: we reset, but do not touch the zone: it is about the IP, not the "device"
+            const { timezone, systemHardware, systemLanguage } = dd.fp
+            dd.fp = { timezone, systemHardware, systemLanguage }
+            await refreshPreview(); markChanged(); await refresh()
+            for (const el of document.querySelectorAll('[data-z]')) el.animate([{ opacity: 0, transform: 'translateX(6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.22,1,.36,1)' })
+          }, 'main')) : null,
       ]
     },
   },
@@ -129,15 +209,10 @@ const PROFILE_SECTIONS = {
         if (v === 'none') { dd.proxy = undefined; dd.proxyGeo = undefined; dd.proxyPassword = undefined }
         else if (v.startsWith('vpn:')) { dd.proxy = { type: 'vpn', host: '127.0.0.1', port: 0, vpn: v.slice(4) }; dd.proxyGeo = undefined; dd.proxyPassword = undefined }
         else if (v === 'manual') { dd.proxy = { type: 'http', host: '', port: 0 }; dd.proxyGeo = undefined }
-        else { const zz = S.lib.find((x) => 'library:' + x.id === v); dd.proxy = { type: zz.type, host: zz.host, port: zz.port, login: zz.login, libraryId: zz.id }; dd.proxyGeo = undefined; dd.proxyPassword = undefined }
+        else { const zz = S.lib.find((x) => 'library:' + x.id === v); dd.proxy = { type: zz.type, host: zz.host, port: zz.port, login: zz.login, libraryId: zz.id }; dd.proxyGeo = zz.geo; dd.proxyPassword = undefined }
         S.checkRow = ''; markChanged(); await refreshPreview(); await refresh()
       })
       const byHand = []
-      const routeEdited = () => {
-        dd.proxyGeo = undefined; S.checkRow = ''
-        status.textContent = tr('sprof.notCheckedYet') + (!dd.proxy || dd.proxy.type==='net' ? ' · '+tr('sprof.directCheckDisclosure') : '')
-        markChanged()
-      }
       // A VPN has no host, port or login: the tunnel comes up itself and gives itself out at 127.0.0.1 with a random
       // port. These fields are junk on screen for it (and 8080 in them looked like a real setting, which it
       // is not). We show them only for a proxy entered by hand.
@@ -145,56 +220,34 @@ const PROFILE_SECTIONS = {
         const p = dd.proxy
         byHand.push(
           line(tr('bk.s.type'), tr('sprof.socks5LoginGoesThroughSilas'),
-            dropdown([['http', 'HTTP'], ['socks5', 'SOCKS5']], p.type, (v) => { if(p.type!==v){p.type=v;routeEdited()} }).el),
-          line(tr('sprof.host'), '', field(p.host, (v) => { const host=v.trim();if(p.host!==host){p.host=host;routeEdited()} }, { placeholder: '185.44.12.9' })),
-          line(tr('sprof.port'), '', field(p.port || '', (v) => { const port=Number(v)||0;if(p.port!==port){p.port=port;routeEdited()} }, { widthPx: 110, placeholder: '8080' })),
-          line(tr('sprof.login'), '', field(p.login || '', (v) => { const login=v||undefined;if(p.login!==login){p.login=login;routeEdited()} })),
-          line(tr('sprof.password'), '', secretField('proxyPassword',200,routeEdited)),
+            dropdown([['http', 'HTTP'], ['socks5', 'SOCKS5']], p.type, (v) => { p.type = v; markChanged() }).el),
+          line(tr('sprof.host'), '', field(p.host, (v) => (p.host = v.trim()), { placeholder: '185.44.12.9' })),
+          line(tr('sprof.port'), '', field(p.port || '', (v) => (p.port = Number(v) || 0), { widthPx: 110, placeholder: '8080' })),
+          line(tr('sprof.login'), '', field(p.login || '', (v) => (p.login = v || undefined))),
+          line(tr('sprof.password'), '', secretField('proxyPassword')),
         )
       }
       const gg = dd.proxyGeo
       const when = (ms) => new Date(ms).toLocaleString(window.__silasLanguage, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-      const result = S.checkRow || (gg ? tr('sprof.externalIpMsTimeZone', { ip: gg.ip, country: gg.country, p1: gg.city ? ', ' + gg.city : '', ms: gg.ms, tz: gg.tz, p2: when(gg.at) }) + ' · ' + tr('diagnostic.previous') : tr('sprof.notCheckedYet'))
-      const directCheck = !dd.proxy || dd.proxy.type === 'net'
-      const status = makeEl('div', 'pod', result + (directCheck ? ' · ' + tr('sprof.directCheckDisclosure') : ''))
-      const runCheck = async (e, directKind = 'ip-only') => {
-        const proxy=dd.proxy ? {...dd.proxy} : null
-        const directNow=!proxy || proxy.type==='net'
-        // A button rendered for another route is not consent for a direct check.
-        if (directNow!==directCheck || S.draft!==dd) return
-        const route=JSON.stringify(proxy), pass=dd.proxyPassword, my=S.startUp, id=S.profileNumber
-        const prior=S.routeCheck
-        if(prior?.draft===dd && prior.route===route && prior.pass===pass) return
-        const pending={draft:dd,route,pass}
-        S.routeCheck=pending
-        const stillCurrent=()=>S.routeCheck===pending && S.startUp===my && S.profileNumber===id &&
-          S.draft===dd && JSON.stringify(dd.proxy??null)===route && dd.proxyPassword===pass
-        const b=e.currentTarget, label=b.textContent
-        b.disabled=true; b.textContent=tr('sapp.checking')
-        let show=false
-        try {
-          const rr=await bridge.proxyCheckCall({intent:'draft',profileId:dd.id,expectedProxy:S.data.profile.proxy??null,proxy,pass,direct:directNow?directKind:undefined})
-          if(!stillCurrent())return
-          show=true
-          if(rr.ok&&rr.diagnostic) {
-            // Report only, never assign profile metadata or change the saved draft baseline.
-            const report=rr.diagnostic, loc=report.location
-            S.checkRow=tr('diagnostic.report',{ip:report.ip,ms:report.ms})+' · '+(loc?tr('diagnostic.approxCountry',{country:loc.country,release:loc.release}):tr('diagnostic.locationUnavailable'))+' · '+tr('diagnostic.extraUnavailable')+
-              (directNow?' · '+tr('sprof.directConnectionNoProxySet'):'')+' · '+tr('diagnostic.unverified')
-            if(report.dnsbl) S.checkRow+=' · '+(report.dnsbl.lists.length?tr('rep.listed',{lists:report.dnsbl.lists.join(', ')}):tr('diagnostic.noPositiveHits'))+' · '+tr('diagnostic.dnsblAnswers',{n:report.dnsbl.answered,total:report.dnsbl.queried})
-          } else S.checkRow=tr('sprof.failed',{error:rr.error||tr('pv.checkFail')})
-        } catch { if(stillCurrent()){S.checkRow=tr('pv.checkFail');show=true} }
-        finally {
-          const update=show&&stillCurrent()
-          if(S.routeCheck===pending)S.routeCheck=null
-          b.disabled=false;b.textContent=label
-          if(update)await refresh()
-        }
-      }
-      const checkRow = button(directCheck?tr('diagnostic.directButton'):tr('sapp.check'),runCheck)
+      const result = S.checkRow || (gg ? tr('sprof.externalIpMsTimeZone', { ip: gg.ip, country: gg.country, p1: gg.city ? ', ' + gg.city : '', ms: gg.ms, tz: gg.tz, p2: when(gg.at) }) : tr('sprof.notCheckedYet'))
+      const status = makeEl('div', 'pod', result)
+      const checkRow = button(tr('sapp.check'), async (e) => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = tr('sapp.checking')
+        const wasClean = !dirtyOne() // the check changes nothing in the profile: a clean form stays clean after it
+        const rr = await bridge.proxyCheckCall({ profileId: dd.id, proxy: dd.proxy ? { ...dd.proxy } : undefined, pass: dd.proxyPassword })
+        if (rr.ok) {
+          if (dd.proxy) dd.proxyGeo = rr.geo
+          S.checkRow = tr('sprof.externalIpMsTimeZone2', { ip: rr.geo.ip, country: rr.geo.country, city: rr.geo.city ? ', ' + rr.geo.city : '', ms: rr.geo.ms, tz: rr.geo.tz }) + (dd.proxy ? '' : tr('sprof.directConnectionNoProxySet'))
+          // Address reputation: clean / data center or known proxy / in blacklists: one line after the IP
+          if (rr.reputation) S.checkRow += ' · ' + (rr.reputation.reasons.length ? rr.reputation.reasons.join('; ') : tr('rep.clean')) + (rr.reputation.mobile ? ' · ' + tr('rep.mobile') : '')
+        } else S.checkRow = tr('sprof.failed', { error: rr.error })
+        // main has already written the country into the profile itself (bridge.ts), so a form with it is not an "edit". If before the check the form was
+        // clean, we fix the current draft as the original: otherwise the new country alone turned "Save" on (2026-12-03, the second time).
+        if (wasClean) S.source2 = snapshot(S.draft)
+        await refreshPreview(); await refresh()
+      })
       const leftOne = makeEl('div', 'left'); leftOne.append(makeEl('div', 'nm', tr('sprof.check')), status)
       const str = makeEl('div', 'row'); str.append(leftOne, checkRow)
-      if (directCheck) str.append(button(tr('sprof.checkDnsblDirect'),e=>runCheck(e,'with-dnsbl')))
       const timezone = S.values
       // The VPN stands in the same list as the proxy, but while there are no configs there is nothing to choose, and the user does not see this.
       // So right here we say where they come from, and lead there with one button (the owner's complaint: "where to choose the VPN").
@@ -214,10 +267,19 @@ const PROFILE_SECTIONS = {
             const i = dd.proxy && dd.proxy.libraryId !== undefined ? S.lib.findIndex((zz) => zz.id === dd.proxy.libraryId) : -1
             const zz = S.lib[(i + 1) % S.lib.length]
             dd.proxy = { type: zz.type, host: zz.host, port: zz.port, login: zz.login, libraryId: zz.id }
-            dd.proxyGeo = undefined; dd.proxyPassword = undefined; S.checkRow = ''
+            dd.proxyGeo = zz.geo; dd.proxyPassword = undefined; S.checkRow = ''
             markChanged(); void refreshPreview().then(refresh)
           }, 'choice'))),
-        block(tr("privacy.nativeTitle"), tr("privacy.nativeBody")),
+        block(tr('sapp.matchingProxy'), tr('sprof.mainAntidetectCheckGermanIp'),
+          sharedRow('syncZone', tr('sapp.timeZoneProxySCountry'), dd.fp.timezone ? tr('sprof.currentlySetManually', { timezone: dd.fp.timezone }) : gg ? tr('sprof.filledAutomatically', { tz: gg.tz }) : tr('sprof.checkProxyFirstCountryTime'),
+            switchEl(dd.syncZone, async (vv) => { dd.syncZone = vv; touch('syncZone'); markChanged(); await refreshPreview(); await refresh() }), retarget),
+          line(tr('sprof.siteCurrentlySeeTimeZone'), tr('sprof.source', { p1: sourceTitle(timezone?.timezoneSource) }), makeEl('div', 'value', timezone?.timezone ?? '—')),
+          // Language is the second mismatch after the zone, and it is visible even without JS: Accept-Language goes out in every request
+          sharedRow('syncLanguage', tr('pwd.lang'), dd.fp.systemLanguage ? tr('fp.src.system') : dd.fp.languages ? tr('pwd.langManual') : gg ? tr('pwd.langAuto', { country: gg.country }) : tr('pwd.langNoProxy'),
+            switchEl(dd.syncLanguage !== false, async (vv) => { dd.syncLanguage = vv; touch('syncLanguage'); markChanged(); await refreshPreview(); await refresh() }), retarget),
+          line(tr('pwd.langNow'), tr('pwd.langSource', { src: sourceTitle(timezone?.languagesSource) }), makeEl('div', 'value', timezone?.languages ?? '—')),
+          sharedRow('geoByCountry', tr('sapp.geolocationProxySCountry'), tr('sprof.pointNearProxySIp'),
+            switchEl(dd.geoByCountry, async (vv) => { dd.geoByCountry = vv; touch('geoByCountry'); markChanged(); await refreshPreview(); await refresh() }), retarget)),
         // The wallet: sites of THIS profile will see window.ethereum, the phone will sign (main/wallet.ts).
         // Off by default: the very fact of having a wallet is a noticeable sign, and it must not be hung on all silently.
         block(tr('wc.title'), tr('wc.profileBody'),
@@ -226,8 +288,9 @@ const PROFILE_SECTIONS = {
         block('WebRTC', tr('sprof.callsVideoChatsKeepWorking'),
           sharedRow('hideWebrtc', tr('sapp.hideLocalWebrtcAddresses'), tr('sprof.bestLeft'),
             switchEl(dd.hideWebrtc, async (vv) => { dd.hideWebrtc = vv; touch('hideWebrtc'); markChanged(); await refreshPreview(); await refresh() }), retarget)),
-        block("Client Hints", tr("privacy.clientHintsBody")),
-      ]
+        block('Client Hints', tr('sprof.secChUaHeadersCome'),
+          sharedRow('clientHints', tr('sapp.rewriteClientHints'), dd.clientHints ? tr('sprof.betterNotTurnOff') : tr('sprof.offHeadersNoLongerMatch'),
+            switchEl(dd.clientHints, async (vv) => { dd.clientHints = vv; touch('clientHints'); markChanged(); await refreshPreview(); await refresh() }), retarget)),      ]
     },
   },
 }
@@ -269,6 +332,39 @@ function blocks_disk(dd) {
 // (bridge.copyPassword). Passwords are saved only with the user's consent: with a plate in the header on every sign-in.
 // ---- Profile warm-up (Pro): the profile itself walks ordinary sites, building up history and cookies. It runs as background tabs of this same profile
 // (with its fingerprint and proxy), so the profile must be open in a window. Without Pro main answers 'pro', and we say it in words.
+function blocks_warmup() {
+  const id = S.data.profile.id
+  const sites = makeEl('textarea', 'field'); sites.rows = 5; sites.placeholder = tr('warm.sitesPh'); sites.spellcheck = false; sites.style.cssText = 'width:100%;resize:vertical'
+  const status = makeEl('div', 'status')
+  // The plan: how many days, sessions a day, minutes per session and the active hours. 1 day and 1 session = a single run right now.
+  const num = (value, min, max) => { const el = makeEl('input', 'field'); el.type = 'number'; el.min = String(min); el.max = String(max); el.value = String(value); return el }
+  const days = num(7, 1, 30), perDay = num(3, 1, 8), minutes = num(15, 3, 90), hourFrom = num(9, 0, 23), hourTo = num(23, 1, 24)
+  const options = () => ({ days: Number(days.value), perDay: Number(perDay.value), minutes: Number(minutes.value), hourFrom: Number(hourFrom.value), hourTo: Number(hourTo.value) })
+  let timer = 0
+  const show = (ss) => {
+    if (ss.plan) {
+      const next = ss.plan.nextAt ? new Date(ss.plan.nextAt).toLocaleString() : ''
+      status.textContent = tr('warm.plan', { day: ss.plan.day, days: ss.plan.days, done: ss.plan.done, total: ss.plan.total, next }) + (ss.running ? ' · ' + tr('warm.running', { done: ss.done2, total: ss.total, site: ss.now }) : '')
+      launch2.hidden = true; stopFn.hidden = false; return
+    }
+    if (!ss.running) { status.textContent = ss.total ? tr('warm.done', { n: ss.done2 }) : ''; launch2.hidden = false; stopFn.hidden = true; clearInterval(timer); return }
+    status.textContent = tr('warm.running', { done: ss.done2, total: ss.total, site: ss.now }); launch2.hidden = true; stopFn.hidden = false
+  }
+  const poll = async () => show(await bridge.warmupState(id))
+  const launch2 = button(tr('warm.start'), async () => {
+    const rr = await bridge.warmupStart(id, sites.value.split(/\s+/).filter(Boolean), options())
+    if (rr.error) { status.textContent = tr(rr.error === 'pro' ? 'warm.needPro' : rr.error === 'open' ? 'warm.needOpen' : 'warm.busy'); return }
+    clearInterval(timer); timer = setInterval(poll, 2000); poll()
+  }, 'choice')
+  const stopFn = button(tr('warm.stop'), async () => { await bridge.warmupStop(id); poll() }, 'choice'); stopFn.hidden = true
+  void poll()
+  const social = button(tr('warm.presetSocial'), () => { sites.value = ['https://www.tiktok.com/', 'https://www.instagram.com/', 'https://www.youtube.com/shorts', 'https://x.com/', 'https://www.reddit.com/'].join('\n') }, 'choice')
+  const optionsRow = makeEl('div')
+  optionsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:18px 22px;align-items:flex-end;margin:12px 0'
+  const group = (text, ...els) => { const w = makeEl('div', 'num-group'); const r = makeEl('div', 'num-row'); r.append(...els); w.append(text, r); return w }
+  optionsRow.append(group(tr('warm.days'), days), group(tr('warm.perDay'), perDay), group(tr('warm.minutes'), minutes), group(tr('warm.hours'), hourFrom, document.createTextNode('–'), hourTo))
+  return block(tr('warm.title'), tr('warm.body'), sites, line('', tr('warm.presetHint'), social), optionsRow, line('', tr('warm.planHint'), launch2, stopFn), status)
+}
 function blocks_passwords() {
   const list = makeEl('div'); const status = makeEl('div', 'status')
   const draw = async () => {
@@ -292,6 +388,33 @@ function blocks_passwords() {
 }
 // ---- The country fingerprint template (Pro). It puts language, zone and screen into the draft: the rest does not depend on the country,
 // and inventing "country" values where there are none means giving the profile a tell instead of a disguise.
+function blocks_template(dd) {
+  const list = S.options?.templates ?? []
+  if (!list.length) return null
+  const country = dd.proxyGeo?.countryCode || ''
+  const matching = list.find((sh) => sh.country === country)
+  const options = [['', tr('tpl.pick')], ...list.map((sh) => [sh.country, tr('sapp.text2', { nameText: sh.nameText, timezone: sh.timezone })])]
+  const run2 = dropdown(options, S.templateChosen || country || '', async (v) => {
+    S.templateChosen = v
+    const sh = list.find((x) => x.country === v)
+    // "Do not apply" is not "do nothing" but REMOVE the template: remove exactly the three values it sets,
+    // and return them to the set from the profile seed. Before, there was an exit here, and the item silently did not work (the owner's complaint).
+    if (!sh) {
+      const f = { ...(dd.fp ?? {}) }
+      delete f.languages; delete f.timezone; delete f.screen
+      dd.fp = f
+    } else {
+      dd.fp = { ...(dd.fp ?? {}), languages: [...sh.languages], timezone: sh.timezone, screen: { ...sh.screen } }
+      delete dd.fp.systemLanguage
+    }
+    touch('fp'); markChanged(); await refreshPreview(); await refresh()
+  })
+  const by = matching ? tr('tpl.match', { nameText: matching.nameText }) : country ? tr('tpl.noMatch', { code: country }) : tr('tpl.noProxy')
+  return block(tr('tpl.title'), tr('tpl.body'), line(tr('tpl.row'), by, run2.el))
+}
+
+// ---- History and bookmarks of THIS profile. Here and not in app settings: both lists are a property of the profile, like cookies
+// and passwords, and the user comes here exactly for "what this profile opened".
 function blocks_history(dd) {
   const list = makeEl('div'); const bkm = makeEl('div'); const status = makeEl('div', 'status')
   list.hidden = true

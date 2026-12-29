@@ -13,11 +13,22 @@
 <style>
   /* The page opens as a TAB, not an overlay: a tab's default backdrop is white, and the dark theme came out as pale
      text on white (complaint 2026-12-03). We set the background ourselves, from the theme token. */
-  html, body { background: var(--bg, #000); color-scheme: dark; min-height: 100vh; }
+  html, body { background: var(--bg, #000); color-scheme: dark; }
+  /* A normal tab scrolls the document, unlike a settings modal. */
+  html { height: 100%; overflow-y: auto; overflow-x: hidden; }
+  body { min-height: 100vh; height: auto; overflow: visible; user-select: text; }
+  html::-webkit-scrollbar { width: 10px; }
   .pv { max-width: 860px; margin: 0 auto; padding: 28px 22px 60px; }
   .pv h1 { font-family: var(--font-h); font-size: var(--fs-20); font-weight: 700; margin: 0 0 6px; letter-spacing: -.01em; }
   .pv .pod { color: var(--dim); font-size: var(--fs-13); margin: 0 0 22px; max-width: 62ch; }
-  .pv .value { font-variant-numeric: tabular-nums; word-break: break-word; max-width: 46ch; text-align: right; }
+  .pv .value { font-variant-numeric: tabular-nums; min-width: 0; max-width: min(46ch, 60%); white-space: pre-wrap; overflow-wrap: anywhere; text-align: right; }
+  .pv .row { align-items: flex-start; }
+  .pv .header-row { flex-wrap: wrap; }
+  @media (max-width: 560px) {
+    .pv { padding: 20px 14px 40px; }
+    .pv .row { flex-direction: column; align-items: stretch; gap: 6px; }
+    .pv .value { max-width: 100%; text-align: left; }
+  }
   .pv .ok { color: var(--ok); }
   .pv .bad, .pv .trouble .value { color: var(--danger); }
   .pv .attn { color: var(--warn); }

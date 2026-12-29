@@ -8,11 +8,11 @@ import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CH } from '../shared/ipc'
-import type { ProfileInput, Profile, Proxy, CheckResult, ProxyCheckInput } from '../shared/ipc'
+import type { ProfileInput, Profile, Proxy, CheckResult } from '../shared/ipc'
 import { fingerprintValues } from '../fingerprint'
 import { exceptionsListing, removeException } from '../blocker'
 import { checkProxy } from './proxycheck'
-import { captureDiagnosticCurrent, diagnosticRouteIdentity, resolveProfileDiagnostic } from './proxy-routing'
+import { checkStoredProxy } from './proxy-routing'
 import type { Pin } from './pin'
 import type { Update } from './updater'
 import { portableEnabled, portableRefusal, markPath } from './portable'
@@ -146,62 +146,56 @@ export function attachBridge(d: { profiles: Profiles; tabList: Windows; secrets:
       for (const id of locked) profiles.endEdit(id)
     }
   })
-  ipcMain.handle(CH.proxyCheck, async (e, pp: ProxyCheckInput) => {
-    if (!isOurs(e) || !signedIn() || !pp || typeof pp !== 'object') return { ok: false, error: tr('m.bridge-backups.invalidSource') }
-    const failed = { ok:false, error: tr('m.proxycheck.couldNotCheck') }
+  ipcMain.handle(CH.proxyCheck, async (e, pp: { libraryId?: number; all?: boolean; profileId?: number; proxy?: Proxy; pass?: string }) => {
+    if (!isOurs(e) || !signedIn()) return { ok: false, error: tr('m.bridge-backups.invalidSource') }
+    const recordToProxy = (id: number): Proxy | undefined => { const z = library.find(id); return z && { type: z.type, host: z.host, port: z.port, login: z.login } }
     const checkRecord = async (id: number): Promise<CheckResult> => {
-      if (!Number.isSafeInteger(id) || id <= 0) return failed
-      const entry = library.find(id)
-      if (!entry || (entry.type !== 'http' && entry.type !== 'socks5')) return failed
-      const proxy: Proxy = { type: entry.type, host: entry.host, port: entry.port, login: entry.login, libraryId:id }
-      const identity = diagnosticRouteIdentity(proxy)
-      if (!identity || library.credentialUnavailable(proxy)) return { ok:false, error: tr('m.profiles.proxyCredentialReentry') }
-      const password = library.passwordFor(proxy)
-      const current = () => library.find(id) === entry && !library.credentialUnavailable(proxy) &&
-        library.passwordFor(proxy) === password && diagnosticRouteIdentity({...entry,libraryId:id}) === identity
-      const result = await checkProxy(proxy, password, undefined, {current})
-      // Diagnostic metadata is for this response only, not library defaults.
-      return current() ? result : failed
+      const proxy = recordToProxy(id)
+      if (!proxy || library.credentialUnavailable({ ...proxy, libraryId: id })) return { ok: false, error: tr('m.profiles.proxyCredentialReentry') }
+      return await checkStoredProxy(id, recordToProxy, (number) => library.passwordFor({ ...proxy, libraryId: number }), checkProxy)
+        ?? { ok: false, error: tr('m.proxycheck.couldNotCheck') }
     }
-    if ('all' in pp && pp.all === true) {
+    if (pp.all) {
       const results: Record<number, CheckResult> = {}
       // One by one: dozens of simultaneous checks are dozens of sessions and requests to a third-party service at once
-      for (const z of library.all(() => 0)) results[z.id] = await checkRecord(z.id)
+      for (const z of library.all(() => 0)) {
+        const rr = await checkRecord(z.id)
+        library.writeCheck(z.id, rr.ok, rr.geo)
+        results[z.id] = rr
+      }
       return { results }
     }
-    if ('libraryId' in pp) return checkRecord(pp.libraryId)
-    const lookup = (id: number) => profiles.editing(id) ? undefined : profiles.find(id)
-    const resolved = resolveProfileDiagnostic(pp, lookup)
-    if (!resolved) return failed
-    const { profileId, proxy: px, direct, pass, savedIdentity, routeIdentity } = resolved
-    const profileCurrent = captureDiagnosticCurrent(profileId, lookup)
-    const savedCredential = secrets.captureProxyCredential(profileId)
-    const current = () => {
-      const now = secrets.captureProxyCredential(profileId)
-      return profileCurrent() && now.password === savedCredential.password && now.binding === savedCredential.binding
+    if (pp.libraryId !== undefined) {
+      const rr = await checkRecord(pp.libraryId)
+      library.writeCheck(pp.libraryId, rr.ok, rr.geo)
+      return rr
     }
-    // Never use a diagnostic response to modify profile settings or retry tabs.
-    // In particular a draft credential can differ even on the same endpoint.
-    const finish = (result: CheckResult, stillCurrent = current): CheckResult => stillCurrent() ? result : failed
+    const px = pp.proxy
+    // VPN: there is nothing to build a rule from (a tunnel has no constant port), so we bring it up and ask for the port.
+    // This way "Check" shows the tunnel's REAL exit, not the home IP and not an error about 127.0.0.1:0.
     if (px?.type === 'vpn') {
-      if (routeIdentity !== savedIdentity) return { ok:false, error: tr('m.vpn.saveProfileFirstTunnelRaised') }
-      if (!vpn) return { ok:false, error: tr('m.vpn.noTunnelHelperVendorWireproxy') }
+      if (!vpn) return { ok: false, error: tr('m.vpn.noTunnelHelperVendorWireproxy') }
+      const profile = Number.isInteger(pp.profileId) ? (pp.profileId as number) : 0
+      if (profile <= 0) return { ok: false, error: tr('m.vpn.saveProfileFirstTunnelRaised') }
       try {
-        const port = await vpn.profilePort(px.vpn ?? '', profileId)
-        const tunnelCurrent = () => current() && vpn.live().some(t => t.profile === profileId && t.port === port && t.nameText === px.vpn)
-        if (!tunnelCurrent()) return failed
-        return finish(await checkProxy(px, null, `socks5://127.0.0.1:${port}`, {current:tunnelCurrent}),tunnelCurrent)
+        const port = await vpn.profilePort(px.vpn ?? '', profile)
+        return await checkProxy(px, null, `socks5://127.0.0.1:${port}`)
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : tr('m.vpn.tunnelDidNotComeUp') }
       }
     }
-    const explicit = pass !== undefined
-    const password = px?.libraryId !== undefined ? library.passwordFor(px) : explicit ? pass! : px ? secrets.giveProxy(profileId, px) : null
-    if (px && (px.libraryId !== undefined ? library.credentialUnavailable(px) : !explicit && secrets.has(profileId, 'proxyPassword') && password === null)) return { ok: false, error: tr('m.profiles.proxyCredentialReentry') }
-    const libraryEntry = px?.libraryId !== undefined ? library.find(px.libraryId) : undefined
-    const credentialCurrent = () => current() && (px?.libraryId === undefined || (library.find(px.libraryId) === libraryEntry &&
-      !library.credentialUnavailable(px) && library.passwordFor(px) === password))
-    return finish(await checkProxy(px, password, undefined, {direct,current:credentialCurrent}),credentialCurrent)
+    const explicit = typeof pp.pass === 'string' && pp.pass.length > 0
+    const password = px?.libraryId !== undefined ? library.passwordFor(px) : explicit ? pp.pass! : pp.profileId !== undefined ? secrets.giveProxy(pp.profileId, px) : null
+    if (px && px.type !== 'net' && (px.libraryId !== undefined ? library.credentialUnavailable(px) : !explicit && pp.profileId !== undefined && secrets.has(pp.profileId, 'proxyPassword') && password === null)) return { ok: false, error: tr('m.profiles.proxyCredentialReentry') }
+    const result = await checkProxy(px, password)
+    const sameOne = (ss?: Proxy) => !!(ss && px && ss.type === px.type && ss.host === px.host && ss.port === px.port && (ss.vpn ?? '') === (px.vpn ?? ''))
+    if (result.ok && Number.isInteger(pp.profileId) && sameOne(profiles.find(pp.profileId as number)?.proxy)) void tabList.proxyChecked(pp.profileId as number)
+    // We WRITE THE RESULT AT ONCE if exactly the proxy saved in the profile was checked: before, it stayed in the
+    // unsaved form, and after a simple check you had to press "Save" (complaint 2026-12-03). A foreign, not yet
+    // saved proxy is not written this way: the country belongs to it, not to the profile.
+    const saved = Number.isInteger(pp.profileId) ? profiles.find(pp.profileId as number)?.proxy : undefined
+    if (result.ok && result.geo && saved && px && saved.type === px.type && saved.host === px.host && saved.port === px.port && (saved.vpn ?? '') === (px.vpn ?? '')) profiles.writeGeo(pp.profileId as number, result.geo)
+    return result
   })
 
   ipcMain.handle(CH.cloneInfo, (e, id: unknown) => {

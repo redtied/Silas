@@ -1,5 +1,5 @@
 import { isIP } from 'node:net'
-import type { Proxy, CheckResult, DirectDiagnostic } from '../shared/ipc'
+import type { Proxy, CheckResult } from '../shared/ipc'
 import { allowStrictRequest, allowStrictSubframe, topOrigin } from './strict-isolation'
 
 /** A missing/stale library selection is not an explicit direct diagnostic. */
@@ -21,73 +21,6 @@ export function endpointRule(type: unknown, host: unknown, port: unknown): strin
   if (isIP(address) === 6) address = '[' + address + ']'
   else if (!/^[A-Za-z0-9.-]{1,253}$/.test(address) || address !== host) throw new Error('Invalid proxy endpoint')
   return `${type}://${address}:${port}`
-}
-
-/** A diagnostic must be tied to the selected saved route, or to an explicit
- * draft. Missing or malformed input is never an instruction to connect directly. */
-export function diagnosticRouteIdentity(value: unknown): string | null {
-  if (value === undefined || value === null) return 'direct'
-  if (typeof value !== 'object' || Array.isArray(value)) return null
-  const p = value as Partial<Proxy>
-  if (p.type === 'net') return 'direct'
-  if (p.type === 'vpn') return typeof p.vpn === 'string' && p.vpn.length > 0 ? JSON.stringify(['vpn', p.vpn]) : null
-  if (p.type !== 'http' && p.type !== 'socks5') return null
-  if (p.login !== undefined && typeof p.login !== 'string') return null
-  if (p.libraryId !== undefined && (!Number.isSafeInteger(p.libraryId) || p.libraryId <= 0)) return null
-  try { return JSON.stringify([endpointRule(p.type,p.host,p.port).toLowerCase(), p.login ?? '', p.libraryId ?? null]) }
-  catch { return null }
-}
-export function batchDirectDiagnostic(id: number, explicitlyDirectIds: unknown): 'ip-only' | undefined {
-  return Array.isArray(explicitlyDirectIds) && explicitlyDirectIds.includes(id) ? 'ip-only' : undefined
-}
-
-type DiagnosticProfile = { id: number; proxy?: Proxy }
-export interface ResolvedProfileDiagnostic {
-  profileId: number
-  proxy?: Proxy
-  direct?: DirectDiagnostic
-  pass?: string
-  savedIdentity: string
-  routeIdentity: string
-}
-export function resolveProfileDiagnostic(input: unknown, find: (id: number) => DiagnosticProfile | undefined): ResolvedProfileDiagnostic | null {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
-  const r = input as Record<string,unknown>
-  if (r.intent !== 'saved-profile' && r.intent !== 'draft') return null
-  if (typeof r.profileId !== 'number' || !Number.isSafeInteger(r.profileId) || r.profileId <= 0) return null
-  const profile = find(r.profileId)
-  if (!profile || profile.id !== r.profileId || !Object.hasOwn(r, 'expectedProxy') || r.expectedProxy === undefined) return null
-  const savedIdentity = diagnosticRouteIdentity(profile.proxy)
-  if (savedIdentity === null || diagnosticRouteIdentity(r.expectedProxy) !== savedIdentity) return null
-  const saved = r.intent === 'saved-profile'
-  if (!saved && (!Object.hasOwn(r, 'proxy') || r.proxy === undefined)) return null
-  const value = saved ? profile.proxy : r.proxy
-  const routeIdentity = diagnosticRouteIdentity(value)
-  if (routeIdentity === null) return null
-  let direct: DirectDiagnostic | undefined
-  if (routeIdentity === 'direct') {
-    if (r.direct !== 'ip-only' && (saved || r.direct !== 'with-dnsbl')) return null
-    direct = r.direct as DirectDiagnostic
-  } else if (r.direct !== undefined) return null
-  // Capture a copy before any await. The saved-profile request never supplies
-  // either the proxy or its password from the renderer.
-  const proxy = routeIdentity === 'direct' ? undefined : { ...(value as Proxy) }
-  // An explicitly empty draft password means the user chose no password;
-  // it must not silently reuse the stored credential.
-  const pass = !saved && proxy && typeof r.pass === 'string' ? r.pass : undefined
-  return { profileId:r.profileId, proxy, direct, pass, savedIdentity, routeIdentity }
-}
-
-/** Capture the actual saved object/route before any await. The identity
- * catches in-place changes; the reference also catches replacement/ABA edits. */
-export function captureDiagnosticCurrent(id: number, find: (id: number) => DiagnosticProfile | undefined): () => boolean {
-  const profile = find(id), proxy = profile?.proxy
-  const identity = profile && diagnosticRouteIdentity(proxy)
-  return () => {
-    const current = find(id)
-    return !!profile && !!current && current === profile && current.proxy === proxy &&
-      identity !== null && diagnosticRouteIdentity(current.proxy) === identity
-  }
 }
 
 export function profileProxy(rule: string): Electron.ProxyConfig {

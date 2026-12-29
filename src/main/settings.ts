@@ -10,8 +10,9 @@ import { tr, isLanguage } from '../shared/i18n'
 import { initialThemeName } from '../shared/theme'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 import { featureEnabled, mergeFeatures, type FeatureSettings, type OptionalFeature } from '../shared/features'
+import { sanitizeProfileSettings } from './profile-settings'
 
-const NEW: NewProfileDefaults = { mode: 'privacy', syncZone: false, syncLanguage: false, geoByCountry: false, hideWebrtc: true, clientHints: false }
+const NEW: NewProfileDefaults = { mode: 'privacy', syncZone: true, syncLanguage: true, geoByCountry: true, hideWebrtc: true, clientHints: true }
 // tabMinutes: 30 is the same as the profile sleep, and just as deliberate. More aggressive is not allowed: sleep loses an unfilled
 // form and page state, and a user whose typed text vanished at the tenth minute will not trust this setting any more.
 const SLEEP = { minutes: 30, ceiling: 8, cacheCleaning: true, tabMinutes: 30 }
@@ -32,7 +33,7 @@ export class Settings {
     try {
       if (existsSync(this.file)) {
         const j = renameLegacyKeys(JSON.parse(readFileSync(this.file, 'utf8')))
-        this.data = { ...DEFAULT, ...j, newProfile: { ...NEW, ...(j?.newProfile ?? {}), mode: "privacy", syncZone: false, syncLanguage: false, geoByCountry: false, clientHints: false }, sleep: { ...SLEEP, ...(j?.sleep ?? {}) }, ...(j?.themeEdits && typeof j.themeEdits === 'object' ? { themeEdits: j.themeEdits } : {}) }
+        this.data = { ...DEFAULT, ...j, newProfile: { ...NEW, ...(j?.newProfile ?? {}) }, sleep: { ...SLEEP, ...(j?.sleep ?? {}) }, ...(j?.themeEdits && typeof j.themeEdits === 'object' ? { themeEdits: j.themeEdits } : {}) }
         // LANGUAGE MIGRATION. The settings file exists but has no language: so it is an old install, from the time when the interface was
         // Russian and there was no choice: we keep Russian, otherwise after an update everything would suddenly turn English for the user
         // (that is what happened on 2026-12-03). A fresh install gets English below, in the "no file" branch.
@@ -133,9 +134,12 @@ export class Settings {
     const nn = pp?.newProfile as Partial<NewProfileDefaults> | undefined
     if (nn && typeof nn === 'object') {
       const dd = this.data.newProfile
-      dd.mode = "privacy"; dd.syncZone=false; dd.syncLanguage=false; dd.geoByCountry=false; dd.clientHints=false
-      if (typeof nn.hideWebrtc === "boolean") dd.hideWebrtc = nn.hideWebrtc
-      delete dd.fp
+      if (nn.mode === 'privacy' || nn.mode === 'profiles') dd.mode = nn.mode
+      for (const kk of ['syncZone', 'syncLanguage', 'geoByCountry', 'hideWebrtc', 'clientHints'] as const) if (typeof nn[kk] === 'boolean') dd[kk] = nn[kk]
+      if ('fp' in nn) {
+        const next = sanitizeProfileSettings(nn.fp)
+        if (next) dd.fp = next; else delete dd.fp
+      }
       if ('proxyLibraryId' in nn) { if (Number.isInteger(nn.proxyLibraryId)) dd.proxyLibraryId = nn.proxyLibraryId; else delete dd.proxyLibraryId }
     }
     writeFileSync(this.file, JSON.stringify(this.data, null, 2))

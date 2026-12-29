@@ -326,7 +326,7 @@
     if (!pr || pr.type === 'net') return tr('hdr.chip.direct')
     const gg = pp.proxyGeo
     if (!gg?.ip) return tr('hdr.chip.unchecked')
-    return [gg.countryCode, gg.ip, tr('diagnostic.previous')].filter(Boolean).join(' · ')
+    return [gg.countryCode, gg.ip].filter(Boolean).join(' · ')
   }
 
   // Address bar suggestions: the list is drawn by main with its own layer (the header is narrow, the list goes past its edge). We type and ask

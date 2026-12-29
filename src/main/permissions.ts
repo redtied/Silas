@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Session, WebContents } from 'electron'
 import { checkedProfileDataFolder } from './profile-data'
 import type { Profiles } from './profiles'
+import { geoPoint, type GeoPoint } from '../fingerprint/geo'
 import { renameLegacyKeys } from '../shared/legacy-keys'
 
 export type Decision = 'allow' | 'deny'
@@ -68,7 +69,7 @@ export class Permissions {
   private waitingList = new Map<number, { profile: number; origin: string; permissions: string[]; requested: string[]; requester: WebContents; owner: WebContents; reply: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>()
   private bill = 0
   private attached = new Set<number>()
-
+  private verifiedGeo = new WeakMap<WebContents, { profile: number; point: string }>()
   ask: ((wc: WebContents, id: number, text: { origin: string; permission: string; media?: string[] }) => WebContents | null) | null = null
 
   constructor(private profiles: Profiles) {}
@@ -157,8 +158,21 @@ export class Permissions {
     this.cards.delete(id)
   }
 
-  /** Geolocation is not available in this build. No proxy-derived location is fabricated. */
-  private geoAllowed(_id: number, _wc?: WebContents | null): boolean { return false }
+  /** Only record an existing override after the trusted main process received success from Chromium. */
+  markGeoVerified(wc: WebContents, profile: number, point: GeoPoint): void {
+    try {
+      if (wc.isDestroyed() || !wc.debugger.isAttached()) return
+      this.verifiedGeo.set(wc, { profile, point: JSON.stringify(point) })
+      wc.debugger.once('detach', () => this.verifiedGeo.delete(wc))
+    } catch { this.verifiedGeo.delete(wc) }
+  }
+  private geoAllowed(id: number, wc?: WebContents | null): boolean {
+    const p = this.profiles.find(id)
+    if (!p || p.geoByCountry === false || !wc) return false
+    const current = geoPoint(p), applied = this.verifiedGeo.get(wc)
+    try { return !!current && !!applied && applied.profile === id && applied.point === JSON.stringify(current) && !wc.isDestroyed() && wc.debugger.isAttached() }
+    catch { return false }
+  }
   private decided(id: number, origin: string, permission: string): Decision | undefined { return this.card(id)[origin]?.[permission] }
 
   connect(ses: Session, profileId: number): void {

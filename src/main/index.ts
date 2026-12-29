@@ -21,7 +21,7 @@ import { readBounded } from './read-bounded'
 import { configureProcessIsolation } from './process-isolation'
 import { appendFileSync } from 'node:fs'
 import { CH, type FingerprintMode } from '../shared/ipc'
-import { fingerprintOptions } from '../fingerprint'
+import { fingerprintOptions, systemDesktopFingerprint } from '../fingerprint'
 import { Profiles } from './profiles'
 import { Settings, applyPageTheme } from './settings'
 import { Secrets } from './secrets'
@@ -51,6 +51,7 @@ import { attachImport } from './bridge-import'
 import { attachPasswords } from './bridge-passwords'
 import { attachSearchTips } from './search-suggestions'
 import { Agent } from './agent'
+import { Warmup } from './warmup'
 import { Synchronizer } from './window-sync'
 import { Permissions, LABELS } from './permissions'
 import { Backups, applyDeferredRestore, applySecretsAndCookies } from './backup'
@@ -121,6 +122,7 @@ async function launch(): Promise<void> {
   // Capture the system appearance before applying the saved website preference.
   const systemDark = nativeTheme.shouldUseDarkColors
   // Default contexts use the app's fallback UA. Use the same host platform as a Privacy profile.
+  app.userAgentFallback = systemDesktopFingerprint(process.versions.chrome).userAgent
 
   // Windows recognizes an installed app by this identifier; the installer writes the same one into shortcuts.
   // BUT it must not be set in development: there is no shortcut with this identifier in the system, Windows stops taking the icon
@@ -412,7 +414,7 @@ async function launch(): Promise<void> {
   attachPasswords(passwords, windows, settings, pin, profiles)
   attachSearchTips(settings, wc => windows.bySender(wc)?.tabList.searchSession(wc))
   const agent = new Agent(windows, settings)
-
+  new Warmup(windows)
   const synchronizer = new Synchronizer(windows, settings)
   // Native Chromium media-query changes never require a page reload or site script.
   const refreshPageTheme = () => { for (const oo of windows.list) oo.tabList.refreshState() }

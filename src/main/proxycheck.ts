@@ -1,43 +1,35 @@
-﻿// Reported public IP and latency through the selected route, over HTTPS. Geography is optional and local.
+﻿// Proxy check: external IP, country, city, latency and that country's time zone in one request to ip-api.com THROUGH the proxy itself.
 // The request goes only on an explicit "Check"; the password is taken from storage at check time and is not written to logs.
 // Chromium cannot do SOCKS5 with a login, so for the check a temporary relay (socks-relay.ts) is brought up and closed afterwards.
 import { net, session } from 'electron'
 import { randomInt } from 'node:crypto'
 import { Resolver } from 'node:dns/promises'
-import { isIP } from 'node:net'
-import type { Proxy, CheckResult, DirectDiagnostic, ExitDiagnostic } from '../shared/ipc'
+import type { Proxy, CheckResult } from '../shared/ipc'
 import { Relay, ProxyError, TEXT } from './socks-relay'
 import { tr } from '../shared/i18n'
 import { endpointRule, profileProxy, awaitProxyRoute, matchingProxyAuth } from './proxy-routing'
-import { IP_REFLECTION_URL, parseReflectedIp, lookupLocalCountry } from './ip-diagnostic'
 
-const MAX_IP_REPLY = 1024
+const MAX_GEO_REPLY = 64 * 1024
+const CHECK_URL = 'http://ip-api.com/json/?fields=status,message,country,countryCode,city,query,timezone,lat,lon,isp,proxy,hosting,mobile'
 
-// DNSBL is explicit, direct-only and IPv4-only. Returned positive A records are
-// observations, not proof of reputation. Failure or no listing never means clean.
+// BLACKLISTS (DNSBL). We ask plain DNS: "address d.c.b.a.zone": an answer 127.0.0.x means the address is listed. We have no server, no keys needed.
+// Direct DNSBL queries expose the checked exit to the machine's resolver. They
+// are therefore only used for an explicit DIRECT diagnostic, never for a
+// proxy or automatic VPN exit lookup.
 const DNSBL_ZONES = ['zen.spamhaus.org', 'bl.spamcop.net', 'dnsbl.dronebl.org', 'psbl.surriel.com', 'all.s5h.net']
-async function inBlacklists(ip: string): Promise<ExitDiagnostic['dnsbl']> {
-  if (isIP(ip) !== 4) return {lists:[],queried:0,answered:0}
+async function inBlacklists(ip: string): Promise<string[]> {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return [] // we do not check IPv6 against the lists
   const nameText = ip.split('.').reverse().join('.')
   const rr = new Resolver({ timeout: 2500, tries: 1 })
-  const answers = await Promise.all(DNSBL_ZONES.map(async (zone) => {
-    try {
-      const addresses = await rr.resolve4(nameText + '.' + zone)
-      return {answered:true, listed: addresses.length > 0 && addresses.every(x => /^127\.0\.0\.(?:[2-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/.test(x)) ? zone : null}
-    } catch { return {answered:false,listed:null} }
-  }))
-  return {lists:answers.flatMap(a=>a.listed?[a.listed]:[]),queried:DNSBL_ZONES.length,answered:answers.filter(a=>a.answered).length}
+  const answers = await Promise.all(DNSBL_ZONES.map(async (zz) => { try { const aa = await rr.resolve4(nameText + '.' + zz); return aa.length && !aa.some((x) => x.startsWith('127.255.255.')) ? zz : null } catch { return null } }))
+  return answers.filter((hh): hh is string => !!hh)
 }
 
 /**
  * @param ready is an already built proxy rule. Needed for VPN: its tunnel is brought up by main (vpn.ts) and given out as its
  * own loopback port, such a rule cannot be built from the profile's host/port: a VPN simply has none.
  */
-export interface ProxyDiagnosticOptions { direct?: DirectDiagnostic; current?: () => boolean }
-export async function checkProxy(pp: Proxy | undefined, password: string | null, ready3?: string, options: ProxyDiagnosticOptions = {}): Promise<CheckResult> {
-  const current = options.current ?? (() => true)
-  const direct = !ready3 && (!pp || pp.type === 'net')
-  if (!current() || (direct && options.direct !== 'ip-only' && options.direct !== 'with-dnsbl')) return { ok:false, error: tr('m.proxycheck.couldNotCheck') }
+export async function checkProxy(pp: Proxy | undefined, password: string | null, ready3?: string): Promise<CheckResult> {
   // A temporary in-memory session: cookies and cache of the check do not mix with profiles
   // Protection from a silent exit DIRECTLY: there is a proxy but a rule cannot be built from it (VPN without a ready port, empty host or port): this is an error,
   // not "we will check without the proxy". Chromium silently bypassed a garbage rule, and the user saw the home address instead of the proxy.
@@ -54,10 +46,9 @@ export async function checkProxy(pp: Proxy | undefined, password: string | null,
     }
     await ses.setProxy(rule ? profileProxy(rule) : { mode: 'direct' })
     await awaitProxyRoute(ses, rule)
-    if (!current()) return { ok:false, error: tr('m.proxycheck.couldNotCheck') }
     const t0 = Date.now()
     const bodyData = await new Promise<string>((resolve, reject) => {
-      const req = net.request({ url: IP_REFLECTION_URL, session: ses, useSessionCookies: false, redirect: 'error' })
+      const req = net.request({ url: CHECK_URL, session: ses, useSessionCookies: false, redirect: 'error' })
       req.on('login', (info, cb) => (pp?.login && matchingProxyAuth(pp, info) ? cb(pp.login, password ?? '') : cb()))
       let settled = false
       const fail = (error: Error) => {
@@ -68,14 +59,14 @@ export async function checkProxy(pp: Proxy | undefined, password: string | null,
       req.on('response', (r) => {
         if (r.statusCode === 407) { fail(new Error(TEXT.authorization)); return }
         if (r.statusCode !== 200) { fail(new Error(tr('m.proxycheck.couldNotCheck'))); return }
-        // The IP reflection service supplies a tiny JSON object. Bound actual received
+        // The geo service supplies a tiny JSON object. Bound actual received
         // bytes before decoding; an untrusted proxy or endpoint can lie about
         // Content-Length and split UTF-8 characters across data chunks.
         let bytes = 0
         const chunks: Buffer[] = []
         r.on('data', (ch: Buffer) => {
           if (settled) return
-          if (ch.length > MAX_IP_REPLY - bytes) { fail(new Error(tr('m.proxycheck.couldNotCheck'))); return }
+          if (ch.length > MAX_GEO_REPLY - bytes) { fail(new Error(tr('m.proxycheck.couldNotCheck'))); return }
           chunks.push(ch); bytes += ch.length
         })
         r.on('end', () => {
@@ -91,16 +82,18 @@ export async function checkProxy(pp: Proxy | undefined, password: string | null,
       })
       req.end()
     })
-    if (!current()) return { ok:false, error: tr('m.proxycheck.couldNotCheck') }
-    const ms = Date.now() - t0, at = Date.now()
-    const ip = parseReflectedIp(bodyData)
-    if (!ip) return {ok:false,error:tr('m.proxycheck.geolocationServiceRefused')}
-    const location = await lookupLocalCountry(ip)
-    if (!current()) return {ok:false,error:tr('m.proxycheck.couldNotCheck')}
-    const dnsbl = !rule && options.direct === 'with-dnsbl' ? await inBlacklists(ip).catch(()=>({lists:[],queried:0,answered:0})) : undefined
-    if (!current()) return {ok:false,error:tr('m.proxycheck.couldNotCheck')}
-    return {ok:true,verified:false,diagnostic:{ip,ms,at,...(location?{location}:{}),...(dnsbl?{dnsbl}:{})}}
-
+    const j = JSON.parse(bodyData)
+    // The time is taken HERE, right after the answer: the blacklist lookups below (five DNS queries, seconds on a slow resolver) used to be counted into it, so every proxy looked like 3-4 seconds.
+    const answerMs = Date.now() - t0
+    if (j.status !== 'success') return { ok: false, error: String(j.message ?? tr('m.proxycheck.geolocationServiceRefused')) }
+    const lists = rule ? [] : await inBlacklists(String(j.query)).catch(() => [] as string[])
+    const hosting = j.hosting === true, proxy = j.proxy === true, mobile = j.mobile === true
+    const reasons: string[] = []
+    if (lists.length) reasons.push(tr('rep.listed', { lists: lists.join(', ') }))
+    if (hosting) reasons.push(tr('rep.hosting'))
+    if (proxy) reasons.push(tr('rep.proxy'))
+    const reputation = { verdict: lists.length ? 'bad' as const : hosting || proxy ? 'warn' as const : 'clean' as const, reasons, lists, hosting, proxy, mobile, isp: String(j.isp ?? '') }
+    return { ok: true, ...(!rule || reasons.length ? { reputation } : {}), geo: { ip: String(j.query), country: String(j.country), countryCode: String(j.countryCode), city: String(j.city ?? ''), tz: String(j.timezone), ...(Number.isFinite(j.lat) && Number.isFinite(j.lon) ? { lat: j.lat, lon: j.lon } : {}), ms: answerMs, at: Date.now() } }
   } catch (e) {
     return { ok: false, error: e instanceof ProxyError || e instanceof Error ? e.message : tr('m.proxycheck.couldNotCheck') }
   } finally {
