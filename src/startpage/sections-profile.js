@@ -193,8 +193,9 @@ const PROFILE_SECTIONS = {
       }
       const checkRow = button(directCheck?tr('diagnostic.directButton'):tr('sapp.check'),runCheck)
       const leftOne = makeEl('div', 'left'); leftOne.append(makeEl('div', 'nm', tr('sprof.check')), status)
-      const str = makeEl('div', 'row'); str.append(leftOne, checkRow)
-      if (directCheck) str.append(button(tr('sprof.checkDnsblDirect'),e=>runCheck(e,'with-dnsbl')))
+      const checks = makeEl('div', 'network-check-actions'); checks.append(checkRow)
+      if (directCheck) checks.append(button(tr('sprof.checkDnsblDirect'),e=>runCheck(e,'with-dnsbl')))
+      const str = makeEl('div', 'row network-check-row'); str.append(leftOne, checks)
       const timezone = S.values
       // The VPN stands in the same list as the proxy, but while there are no configs there is nothing to choose, and the user does not see this.
       // So right here we say where they come from, and lead there with one button (the owner's complaint: "where to choose the VPN").
