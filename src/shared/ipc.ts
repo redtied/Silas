@@ -305,6 +305,7 @@ export interface ProxyLibEntry {
   profiles: number // how many profiles use it
 }
 
+export type DirectDiagnostic = 'ip-only' | 'with-dnsbl'
 export interface CheckResult {
   ok: boolean
   geo?: Geo
