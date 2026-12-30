@@ -1,7 +1,7 @@
 {
   "name": "silas",
   "productName": "Silas",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Silas: a private anti-detect browser",
   "author": {
