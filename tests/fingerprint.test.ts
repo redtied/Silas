@@ -3,14 +3,21 @@ import assert from "node:assert/strict"
 import { fingerprintOptions, fingerprintValues, systemTimezone } from "../src/fingerprint"
 import { Recorder } from "../src/main/recorder"
 import type { Profile } from "../src/shared/ipc"
-test("profile settings never generate a substitute device or time zone", () => {
-  const legacy = { mode: "profiles", seed: 123, fp: { device: "ios", timezone: "Pacific/Honolulu" } } as Profile
-  const actual = fingerprintValues(legacy)
-  assert.equal(actual.timezone, systemTimezone())
-  assert.equal(actual.timezoneSource, "system")
-  assert.equal(actual.languagesSource, "system")
-  assert.deepEqual(fingerprintOptions().templates, [])
-  assert.deepEqual(fingerprintOptions().base2, [])
+Object.defineProperty(process.versions, "chrome", { value: "138.0.7204.100", configurable: true })
+test("antidetect profiles keep manual values and derive the rest from the seed; privacy uses the system", () => {
+  const manual = fingerprintValues({ mode: "profiles", seed: 123, fp: { device: "ios", timezone: "Pacific/Honolulu" } } as Profile)
+  assert.equal(manual.timezone, "Pacific/Honolulu")
+  assert.equal(manual.timezoneSource, "manual")
+  const a = fingerprintValues({ mode: "profiles", seed: 123 } as Profile)
+  assert.deepEqual(a, fingerprintValues({ mode: "profiles", seed: 123 } as Profile))
+  assert.notDeepEqual(a, fingerprintValues({ mode: "profiles", seed: 124 } as Profile))
+  const privacy = fingerprintValues({ mode: "privacy", seed: 123 } as Profile)
+  assert.equal(privacy.timezone, systemTimezone())
+  assert.equal(privacy.timezoneSource, "system")
+  assert.equal(privacy.languagesSource, "system")
+  const options = fingerprintOptions()
+  assert.ok(options.templates.length > 0)
+  assert.ok(options.base2.length > 0)
 })
 
 test('recorder: code is replayable (semicolons), secrets are replaced by a note', () => {

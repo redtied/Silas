@@ -7,7 +7,7 @@
 //
 // The page works as a profile TAB: the spoof lives only there. In an overlay there is no spoof, and the check would show
 // the real machine: so settings have a button that opens it as a tab.
-const S = { profile: null, geo: null, networkResult:null, checking: false }
+const S = { profile: null, geo: null, checking: false }
 
 const SIGN_MARK = { okFlag: 'ok', attn: 'attn', bad: 'bad' }
 const valueRow = (nameText, hintText, value, mark) => {
@@ -138,23 +138,23 @@ async function draw() {
 
   // --- network ---
   const networkPlace = makeEl('div')
-  const noProxy = !S.profile?.proxy || S.profile.proxy.type === 'net'
-  const checkButton = button(noProxy?tr('diagnostic.directButton'):tr('pv.check'), async (e) => {
+  const checkButton = button(tr('pv.check'), async (e) => {
     if (S.checking) return
     S.checking = true; e.currentTarget.disabled = true
     networkPlace.replaceChildren(makeEl('div', 'empty', tr('pv.checking')))
     try {
-      const rr = await bridge.proxyCheckCall({ intent:'saved-profile', profileId:S.profile?.id, expectedProxy:S.profile?.proxy ?? null, direct:noProxy ? 'ip-only' : undefined })
-      S.networkResult=rr
+      const rr = await bridge.proxyCheckCall({ profileId: S.profile?.id })
+      S.geo = rr && rr.ok ? rr.geo : null
       drawNetwork(networkPlace, rr)
-    } catch { S.networkResult={ok:false,error:tr('pv.checkFail')} }
+    } catch { networkPlace.replaceChildren(makeEl('div', 'empty', tr('pv.checkFail'))) }
     S.checking = false
-    await draw() // the diagnostic is display-only
+    await draw() // consistency is recomputed with the new country
   }, 'main')
+  const noProxy = !S.profile?.proxy || S.profile.proxy.type === 'net'
   bodyEl.append(block(tr('pv.netTitle'), noProxy ? tr('pv.noProxy') : tr('pv.netSub'),
     valueRow(tr('pv.proxy'), '', noProxy ? tr('pv.proxyNone') : `${S.profile.proxy.type} · ${S.profile.proxy.host}:${S.profile.proxy.port}`, SIGN_MARK.attn),
     networkPlace, line('', '', checkButton)))
-  if(S.networkResult) drawNetwork(networkPlace,S.networkResult); else if(S.geo) drawNetwork(networkPlace,{ok:true,geo:S.geo,verified:false,previous:true})
+  if (S.geo) drawNetwork(networkPlace, { ok: true, geo: S.geo })
 
   // --- consistency ---
   const cons = consistency(zz, S.profile, S.geo)
@@ -194,17 +194,11 @@ function drawNetwork(placeSpot, rr) {
   placeSpot.replaceChildren()
   if (!rr) { placeSpot.append(makeEl('div', 'empty', tr('pv.checkFail'))); return }
   if (!rr.ok) { placeSpot.append(valueRow(tr('pv.ip'), rr.error || '', tr('pv.ipFail'), SIGN_MARK.bad)); return }
-  const gg = rr.previous ? rr.geo : rr.diagnostic
-  if(!gg) return
-  const country=rr.previous?gg.countryCode:gg.location?.country
-  const countryHint=rr.previous?tr('diagnostic.previous'):gg.location?tr('diagnostic.approxCountry',{country,release:gg.location.release}):tr('diagnostic.locationUnavailable')
+  const gg = rr.geo || {}
   placeSpot.append(
-    valueRow(tr('pv.ip'),rr.previous?tr('diagnostic.previous'):tr('diagnostic.unverified'),gg.ip||'—',SIGN_MARK.attn),
-    valueRow(tr('sapp.country'),countryHint,country||'—'),
-    valueRow(tr('pv.ping'),'',gg.ms!=null?tr('prov.ms',{n:gg.ms}):'—'),
+    valueRow(tr('pv.ip'), tr('pv.ipHint'), `${gg.ip || '—'}${gg.countryCode ? ' · ' + gg.countryCode : ''}${gg.city ? ' · ' + gg.city : ''}`, SIGN_MARK.okFlag),
+    valueRow(tr('pv.ping'), '', gg.ms != null ? tr('prov.ms', { n: gg.ms }) : '—'),
   )
-  if(!rr.previous)placeSpot.append(valueRow(tr('diagnostic.extraTitle'),'',tr('diagnostic.extraUnavailable')))
-
 }
 
 ;(async () => {

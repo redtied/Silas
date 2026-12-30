@@ -2,6 +2,7 @@ import { app, type Session, type WebContents } from 'electron'
 import { mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { profileLanguages } from '../fingerprint'
 import type { Fingerprint, ServiceWorkerProfile } from '../shared/fingerprint'
 
 const registrations = new WeakMap<Session, { id: string; settings: string }>()
@@ -82,9 +83,18 @@ function createPreload(settings: string, preload: string): string {
   return file
 }
 
-export function updateServiceWorkerProfile(session: Session, fp: Pick<Fingerprint, "nativePlatform">, preload = join(__dirname, '../preload/service-worker.js')): boolean {
+export function updateServiceWorkerProfile(session: Session, fp: Fingerprint, preload = join(__dirname, '../preload/service-worker.js')): boolean {
   const registered = registrations.get(session)
-  const settings = JSON.stringify({ denyHighEntropyUa: true } satisfies ServiceWorkerProfile)
+  const settings = JSON.stringify({
+    hardwareConcurrency: fp.nativeWorkerValues ? undefined : fp.hardwareConcurrency,
+    deviceMemory: fp.nativeWorkerValues || fp.ios ? undefined : fp.deviceMemory,
+    languages: fp.nativeLanguage && fp.nativeWorkerValues && fp.nativePlatform ? undefined : profileLanguages(fp, app.getLocale(), app.getPreferredSystemLanguages()),
+    userAgent: fp.nativePlatform ? undefined : fp.userAgent,
+    platform: fp.nativePlatform ? undefined : fp.ch.navigatorPlatform,
+    clientHints: fp.nativePlatform || fp.ios ? undefined : fp.ch,
+    denyHighEntropyUa: fp.nativePlatform,
+    ios: fp.ios,
+  } satisfies ServiceWorkerProfile)
   if (registered?.settings === settings) {
     try {
       if (registrationFailed.has(session)) markRefresh(session)

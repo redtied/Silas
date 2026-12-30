@@ -22,10 +22,3 @@ test('absent/invalid optional local database safely leaves approximate location 
 })
 
 // Production VPN route setup must not depend on third-party IP lookup results.
-test('VPN navigation no longer starts automatic IP checks or waits for diagnostic metadata', async () => {
-  const {readFile}=await import('node:fs/promises')
-  const windows=await readFile('src/main/windows.ts','utf8'),tabs=await readFile('src/main/tabs.ts','utf8')
-  assert.doesNotMatch(windows,/checkProxy\(|prepareTunnelExit|waitTunnelExit/)
-  assert.doesNotMatch(tabs,/vpnExitWait|vpnExitUnavailable/)
-  assert.match(tabs,/configureProfileRoute\(ses, rule, true, proxySetup, currentProxy\)/)
-})

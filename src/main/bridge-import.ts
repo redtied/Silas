@@ -104,7 +104,14 @@ export function attachImport(d: { profiles: Profiles; secrets: Secrets; settings
           if (changed) try { await secrets.restoreProxyCredential(id, before, secrets.captureProxyCredential(id)) } catch { /* reserved ID is never reused */ }
           throw error
         } finally { profiles.endEdit(id) }
-        // Legacy identity fields are ignored in this build.
+        // Fingerprint: we carry over only what is configurable with us and does not break consistency
+        const fp = { ...(profile.fp ?? {}) }
+        if (pp.languages?.length) fp.languages = pp.languages
+        if (pp.timezone) fp.timezone = pp.timezone
+        if (pp.screen) fp.screen = pp.screen
+        if (pp.cores) fp.cores = pp.cores
+        if (pp.memory) fp.memory = pp.memory
+        profiles.setFingerprint(profile.id, fp)
         if (pp.group) profiles.setGroup(profile.id, pp.group)
         if (pp.notes) profiles.setNotes(profile.id, pp.notes)
         // Cookies, if they were inside the export: put into THIS profile's partition

@@ -1,7 +1,10 @@
 import { START_PAGES, isTrustedFilePage } from '../shared/trusted-page'
-// Page preload for profile features.
+﻿// Preload for EVERY tab. The fingerprint spoof is woven into the page here.
+// The spoof is JS-level only (we do not touch the engine): what cannot be overridden here we do not promise the user.
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { CH, type StartApi } from '../shared/ipc'
+import type { Fingerprint } from '../shared/fingerprint'
+import { spoof } from '../fingerprint/inject'
 import { restrictPageUaMetadata } from './privacy-ua'
 import { restrictDocumentReferrer } from './privacy-referrer'
 import { toJs } from '../shared/vjs'
@@ -21,10 +24,29 @@ let internalRoot = ''
 try { if (internalRootArg) internalRoot = decodeURIComponent(internalRootArg.slice('--silas-internal-root='.length)) } catch {}
 const onInternalPage = (names: readonly string[] = START_PAGES) => window === window.top && !!internalRoot && isTrustedFilePage(location.href, internalRoot, names)
 
-const profileTab = process.argv.includes("--silas-profile")
-if (profileTab) {
-  if (!onInternalPage()) { restrictPageUaMetadata(); restrictDocumentReferrer(ipcRenderer.sendSync(CH.privacyStrictState) === true) }
-  // The password manager is only in the main frame of profile tabs:
+// main puts the profile fingerprint into the process arguments (sync, no IPC race before the site's scripts).
+const arg = process.argv.find((a) => a.startsWith('--silas-fp='))
+if (arg) {
+  const fp: Fingerprint = JSON.parse(decodeURIComponent(arg.slice('--silas-fp='.length)))
+  if (fp.nativePlatform && !onInternalPage()) { restrictPageUaMetadata(); restrictDocumentReferrer(ipcRenderer.sendSync(CH.privacyStrictState) === true) }
+  // A one-time bridge "which permission was really granted" for the permissions.query spoof (inject.ts takes it and removes the name from window)
+  const bridge = '__' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
+  // The spoof's answers to the page's questions "what is allowed": events with random names on window, the answer is preventDefault (no property in window, no function)
+  // A synchronous request to main blocks the page while main is busy (a file write and so on), while a site may ask for permissions in a queue. The answer changes no
+  // more often than the user presses in the panel, so we hold it for a second: the page asks as often as it likes, and main no more than once a second.
+  let permissionsCache: { on2: number; value: Record<string, string> } | null = null
+  const states = (): Record<string, string> => {
+    const now = Date.now()
+    if (!permissionsCache || now - permissionsCache.on2 > 1000) permissionsCache = { on2: now, value: ipcRenderer.sendSync(CH.permissionsState) }
+    return permissionsCache.value
+  }
+  window.addEventListener(bridge + 'g', (e) => { if (states()[(e as CustomEvent).detail] === 'granted') e.preventDefault() })
+  window.addEventListener(bridge + 'd', (e) => { if (states()[(e as CustomEvent).detail] === 'denied') e.preventDefault() })
+  // .catch is needed: in a sandboxed iframe (sandbox without allow-scripts) executeJavaScript is rejected, and without a handler
+  // that is an unhandled promise rejection for each such frame. There is nothing to spoof there anyway: scripts do not run in the frame.
+  // A bench switch (never set for people): tells "the spoof breaks this site" from "the site does not work here for another reason"
+  if (process.env.SILAS_NO_SPOOF !== '1') webFrame.executeJavaScript(`(${spoof.toString()})(${toJs({ ...fp, permissionsBridge: bridge })})`).catch(() => {})
+  // The password manager only in profile tabs (the fingerprint in arguments exists only for them) and only in the MAIN frame:
   // sign-in fields in a nested frame of a foreign domain do not belong to us, and the profile's password must not be filled there.
   if (window === window.top) attachPasswords(ipcRenderer, CH.passwordOffer, CH.passwordForPage, CH.passwordFillChannel, CH.passwordAskChoice, { focus2: CH.autofillFocus, hide: CH.autofillHide, page: CH.autofillPage, reply: CH.autofillReply })
 
@@ -212,7 +234,7 @@ if (onInternalPage(START_PAGES.filter(name => name !== 'error.html'))) {
     managerSleepCall: (id) => ipcRenderer.invoke(CH.managerSleep, id),
     managerSleepAllCall: () => ipcRenderer.invoke(CH.managerSleepAll),
     managerSleepBatchCall: (ids) => ipcRenderer.invoke(CH.managerSleepBatch, ids),
-    managerCheckIpCall: (ids,directIds) => ipcRenderer.invoke(CH.managerCheckIp, ids, directIds),
+    managerCheckIpCall: (ids) => ipcRenderer.invoke(CH.managerCheckIp, ids),
     managerGroupBatchCall: (ids, group) => ipcRenderer.invoke(CH.managerGroupBatch, ids, group),
     managerProxyBatchCall: (ids, libraryId) => ipcRenderer.invoke(CH.managerProxyBatch, ids, libraryId),
     managerDeleteBatchCall: (ids) => ipcRenderer.invoke(CH.managerDeleteBatch, ids),

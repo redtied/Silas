@@ -3,7 +3,7 @@ import { popupPrivacyPreferences, workerPrivacyPreferences, workerPrivacyRestart
 import { EMPTY_HTTP_BODY, externalHttpAddress, isHttpErrorStatus } from './http-error'
 import { popupWindowSize } from './popup-size'
 import { classifyExternalLink, ExternalAppConsent, handleExternalWindowOpen, guardAuxiliaryExternalNavigation, handleAuxiliaryWindowOpen } from './external-app'
-import { setPrivacyResponsePolicy, attachPrivacyRequestFilter, stripHighEntropyUAHeaders } from './privacy-policy'
+import { setPrivacyResponsePolicy, attachPrivacyRequestFilter, isHighEntropyUAHeader, stripHighEntropyUAHeaders } from './privacy-policy'
 // Tabs = WebContentsView over the UI window. Profile = session partition
 // `persist:profile-N`: every tab has its profile's partition, cookies/storage do not cross.
 // The UI sees only the tabs of the active profile; others keep living in the background, but not in the window.
@@ -16,8 +16,13 @@ import { SEARCH_ENGINES } from '../shared/search'
 import type { TabsState, FingerprintMode, SettingsState, HeaderExtension } from '../shared/ipc'
 import { reinjectForSpa, enableBlocking, subscribeToBlocks, blocksCount, resetCount, domainName, siteDisabled, toggleForSite } from '../blocker'
 import type { Profiles } from './profiles'
+import { applyProfileNavigator } from './device-navigator'
 import { needsServiceWorkerRefresh, refreshServiceWorkerProfile, updateServiceWorkerProfile } from './service-worker-profile'
 import { endpointRule, configureProfileRoute, matchingProxyAuth, rememberProfileRtc, applyKnownProfileRtc, profileTrafficReady } from './proxy-routing'
+import { profilePhone, fingerprintForProfile, applySessionFingerprint, screenMetrics, effectiveTimezone, clientHintHeaders, geoPoint, HintsMemory } from '../fingerprint'
+// What sites asked via Accept-CH: one memory per profile partition (the header handler is reinstalled on every tab)
+const HINTS_MEMORY = new WeakMap<Electron.Session, HintsMemory>()
+const BASE_HINTS = new Set(['Sec-CH-UA', 'Sec-CH-UA-Mobile', 'Sec-CH-UA-Platform'])
 // Chromium otherwise bypasses the profile proxy for localhost and link-local
 // addresses, even without an explicit DIRECT fallback.
 const BLOCKED_RULE = 'socks5://127.0.0.1:1'
@@ -77,7 +82,8 @@ export const NO_PROFILE = 0
 const START = pathToFileURL(join(__dirname, '../startpage/index.html')).href
 // In the address bar the start page is empty, as in Chrome on a new tab, not file:///...
 const isStart = (u: string) => u.split('#')[0] === START
-// Profile diagnostics run in the corresponding tab.
+// The self-check page is a TAB, not an overlay: the fingerprint spoof lives only in profile tabs, and in an overlay
+// the check would show the real machine instead of what a site sees.
 const CHECK = pathToFileURL(join(__dirname, '../startpage/check.html')).href
 // Our own load-error page (startpage/error.html): data is in the address parameters. In the address bar we show the original address instead of it.
 const ERROR_PAGE = pathToFileURL(join(__dirname, '../startpage/error.html')).href
@@ -113,6 +119,7 @@ export interface WindowOptions { main: () => boolean; startProfile?: number; bus
   hasWindowUnderCursor?: (profile: number) => boolean
   /** Profile VPN (main/vpn.ts): brings up the tunnel in its own process and gives it out as a local SOCKS5 port. */
   vpn?: { profilePort(nameText: string, profile: number): Promise<number>; halt(profile: number): void }
+  vpnExitWait?: (profile: number) => Promise<void> // resolves when the VPN's exit country is known (the time zone and geolocation follow it)
   vpnNames?: () => string[] // the names of the saved VPN configs, for rotation to the next one when the tunnel is dead
   /** Profile wallet (main/wallet.ts): what the page starts with if the wallet is on for the profile. */
   wallet?: { state(profile: number): { linked: boolean; address: string; networkId: string } } }
@@ -318,14 +325,39 @@ export class Tabs {
     // between launches, so this is done every time, and only for a persistent partition (it does not take them into memory).
     this.options.downloads?.connect(ses, profileId) // will-download on THIS profile's partition
     this.options.permissions?.connect(ses, profileId) // site permissions: each profile has its own (permissions.ts)
-    const workerProfileReady=updateServiceWorkerProfile(ses, { nativePlatform: true })
-    z.privacyWorkerBlocked=!workerProfileReady
-    z.privacyWorkerPending=needsServiceWorkerRefresh(ses)
-    // Keep the native browser identity; only omit optional high-entropy metadata.
-    ses.webRequest.onResponseStarted(null)
-    attachPrivacyRequestFilter(ses, (d, cb) => {
-      stripHighEntropyUAHeaders(d.requestHeaders)
-      cb({ requestHeaders: d.requestHeaders })
+    const fingerprint = fingerprintForProfile(profile, process.versions.chrome)
+    const workerProfileReady=updateServiceWorkerProfile(ses, fingerprint)
+    z.privacyWorkerBlocked=fingerprint.nativePlatform&&!workerProfileReady
+    z.privacyWorkerPending=fingerprint.nativePlatform&&needsServiceWorkerRefresh(ses)
+    // HTTP headers (User-Agent, Accept-Language) must match what JS sees, otherwise a site catches the mismatch.
+    applySessionFingerprint(ses, fingerprint, app.getLocale(), app.getPreferredSystemLanguages())
+    // Client Hints: the Sec-CH-UA-* headers come from the same object as navigator.userAgentData (fingerprint/clienthints.ts),
+    // otherwise the real Chromium ones go out and diverge from JS. High-entropy ones are replaced only if Chromium has already
+    // added them (a site asked via Accept-CH): sending them unrequested is itself a sign of spoofing.
+    // The "rewrite Client Hints" switch is in the profile; there is one handler per partition, so on switching off we remove it
+    // A fix from the leak pass (see clienthints.ts): we write a hint only if Chromium has already put it into the request (so over
+    // https) or the site asked for it via Accept-CH. We keep the header name as Chromium has it and add in lowercase: over HTTP/1.1
+    // the case is visible to the site, and Chrome sends "sec-ch-ua", not "Sec-CH-UA".
+    let memory = HINTS_MEMORY.get(ses)
+    if (!memory) { memory = new HintsMemory(); HINTS_MEMORY.set(ses, memory) }
+    const mem = memory
+    // onResponseStarted, not onHeadersReceived: that slot on a session is single and taken by the blocker
+    ses.webRequest.onResponseStarted(profile.clientHints === false ? null : (d) => {
+      if (d.resourceType !== 'mainFrame' || !d.responseHeaders) return
+      const nameText = Object.keys(d.responseHeaders).find((k) => k.toLowerCase() === 'accept-ch')
+      if (nameText) mem.remember(d.url, d.responseHeaders[nameText].join(','))
+    })
+    attachPrivacyRequestFilter(ses, profile.clientHints === false && profile.mode !== 'privacy' ? null : (d, cb) => {
+      const h = d.requestHeaders
+      if (profile.mode === 'privacy') stripHighEntropyUAHeaders(h)
+      if (profile.clientHints === false) { cb({ requestHeaders: h }); return }
+      const keys = new Map(Object.keys(h).map((k) => [k.toLowerCase(), k]))
+      // Checked with a live request: Electron sends Client Hints NOT AT ALL, not even the three basic ones (it lacks that part of Chrome). So
+      // over https we add the basic ones always, Chrome sends them to every https site, and over http we send nothing, as it does.
+      const https = d.url.startsWith('https:') || d.url.startsWith('wss:')
+      const newOnes = clientHintHeaders(fingerprint, (nameText) => (profile.mode !== 'privacy' || !isHighEntropyUAHeader(nameText)) && (keys.has(nameText.toLowerCase()) || (https && (BASE_HINTS.has(nameText) || mem.asked2(d.url, nameText)))))
+      for (const [nameText, sgn] of Object.entries(newOnes)) h[keys.get(nameText.toLowerCase()) ?? nameText.toLowerCase()] = sgn
+      cb({ requestHeaders: h })
     })
     const view = new WebContentsView({
       webPreferences: {
@@ -334,13 +366,14 @@ export class Tabs {
         sandbox: true,
         contextIsolation: true,
         nodeIntegrationInSubFrames: true,
-        ...workerPrivacyPreferences(profile),
+        ...workerPrivacyPreferences(profile), // preload in iframes too, otherwise the spoof is bypassed by one frame
         // Built-in PDF viewer. It is built as an internal Chromium extension, and without plugins a link to an invoice or
         // a bill was simply downloaded as a file, which for a browser is a hole in the most ordinary scenario.
+        // The fingerprint does not suffer: navigator.plugins is spoofed to the real Chrome set anyway (inject.ts).
         plugins: true,
         additionalArguments: [
           INTERNAL_PAGE_ARG,
-          `--silas-profile`,
+          `--silas-fp=${encodeURIComponent(JSON.stringify(fingerprint))}`,
           // The wallet is baked into the tab arguments, not asked over IPC: window.ethereum must exist
           // BEFORE the site's first script, otherwise a dApp manages to decide there is no wallet and shows "install the extension".
           ...(profile.wallet && (!profile.proxy || profile.proxy.type === 'net') ? [`--silas-wallet=${encodeURIComponent(JSON.stringify({ networkId: '0x1', address: '', solAddress: '' }))}`] : []),
@@ -468,6 +501,13 @@ export class Tabs {
     wc.on('context-menu', (_e, p) => this.onContext?.(wc, p))
     // Proxy on the partition: set BEFORE the first load, otherwise the first request goes directly and exposes the real IP.
     // If a proxy is set but did not apply, we do not load at all (an empty tab is better than an IP leak).
+    // The time zone is a real engine spoof (CDP Emulation), not a JS edit: Intl, Date and the offset with daylight saving
+    // are consistent by themselves. GOTCHA (verified): for a tab without a single page sendCommand does not answer at all, and
+    // a spoof sent before loading does not apply. So we first load about:blank (instantly, no network),
+    // then attach the debugger and wait for the answer (with a timeout so the tab does not hang), and only then go to the address.
+    // The spoof lives on the tab and survives navigations. If it did not apply, the page loads with the system zone (to the log, without data).
+    const timezone = effectiveTimezone(profile)
+    const point = profile.geoByCountry === false ? undefined : geoPoint(profile)
     // WebRTC: Electron has its own tab setting for this (CDP has no such command). default_public_interface_only:
     // calls work, but local network addresses do not show in candidates. We set it before the first load and re-check.
     // Behind a proxy or VPN the UDP of WebRTC would go AROUND it (STUN reveals the real address), so such a profile gets the strict policy: only through the proxy.
@@ -476,23 +516,68 @@ export class Tabs {
       wc.setWebRTCIPHandlingPolicy(rtcPolicy)
       if (wc.getWebRTCIPHandlingPolicy() !== rtcPolicy) console.error('[webrtc] the policy was not applied')
     }
+    const withDebugger = async (nameText: string, command: string, parameters: object): Promise<boolean> => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          wc.debugger.sendCommand(command, parameters),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 3000) }),
+        ])
+        return true
+      } catch (error) {
+        if (p?.type === 'vpn') throw error
+        console.error(`[${nameText}] the setting was not applied`)
+        return false
+      } finally { clearTimeout(timer) }
+    }
     z.vpnPreparing = p?.type === 'vpn'
     z.waits = url // BEFORE the proxy comes up: if it fails, the address must still stay with the tab
     void proxySetup.ready.then(() => currentProxy() ? this.proxyRule(profileId, p) : null)
       .then(async (rule) => {
         await blockingReady
         if (!currentView() || !currentProxy()) return
-        if(!workerProfileReady)throw new Error(tr('m.tabs.workerPrivacyUnavailable'))
+        if(fingerprint.nativePlatform&&!workerProfileReady)throw new Error(tr('m.tabs.workerPrivacyUnavailable'))
         await configureProfileRoute(ses, rule, true, proxySetup, currentProxy)
         if (!currentView() || !currentProxy()) return
         this.options.extensions?.connect(ses, profileId)
-        if (needsServiceWorkerRefresh(ses)) {
-          try { await wc.loadURL("about:blank"); wc.debugger.attach("1.3"); await refreshServiceWorkerProfile(wc) }
-          catch { z.privacyWorkerBlocked=true; throw new Error(tr("m.tabs.workerPrivacyUnavailable")) }
-          finally { if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach() }
+        let tz2 = timezone, pt2 = point
+        if (p?.type === 'vpn') {
+          await this.options.vpnExitWait?.(profileId)
+          if (!currentView() || !currentProxy()) return
+          const fresh = this.profiles.find(profileId)
+          if (fresh) {
+            tz2 = effectiveTimezone(fresh)
+            pt2 = fresh.geoByCountry === false ? undefined : geoPoint(fresh)
+            if ((fresh.syncZone && !tz2) || (fresh.geoByCountry !== false && !pt2)) throw new Error(tr('m.tabs.vpnExitUnavailable'))
+            if (JSON.stringify(fingerprintForProfile(fresh, process.versions.chrome)) !== JSON.stringify(fingerprint)) {
+              this.replacePreparingView(z, z.waits ?? url, scroll)
+              return
+            }
+          }
+        }
+        // NOTE (tried 2026-12-05): aligning the Intl locale with the profile language through Emulation.setLocaleOverride made CreepJS flag Intl as tampered
+        // (worse than the system locale), so we deliberately do NOT override it.
+        if (tz2 || pt2 || !fingerprint.nativeRendering || !fingerprint.nativeLanguage || needsServiceWorkerRefresh(ses)) {
+          try {
+            await wc.loadURL('about:blank')
+            wc.debugger.attach('1.3')
+            if (tz2) await withDebugger('zone', 'Emulation.setTimezoneOverride', { timezoneId: tz2.tz })
+            // We do NOT grant the geolocation permission: the spoof is only for when the user allowed the site themselves
+            if (pt2 && await withDebugger('geolocation', 'Emulation.setGeolocationOverride', pt2)) this.options.permissions?.markGeoVerified(wc, profileId, pt2)
+            if (!fingerprint.nativeRendering) await withDebugger('screen', 'Emulation.setDeviceMetricsOverride', screenMetrics(fingerprint))
+            if (fingerprint.touch) await withDebugger('touch', 'Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: fingerprint.touch })
+            if (!fingerprint.nativeWorkerValues || !fingerprint.nativeLanguage) await applyProfileNavigator(wc, fingerprint).catch(() => {})
+            if (needsServiceWorkerRefresh(ses)) {
+              try {await refreshServiceWorkerProfile(wc)}
+              catch(e){if(fingerprint.nativePlatform){z.privacyWorkerBlocked=true;throw new Error(tr('m.tabs.workerPrivacyUnavailable'))}}
+            }
+          } catch (error) {
+            if (p?.type === 'vpn'||(error instanceof Error&&error.message===tr('m.tabs.workerPrivacyUnavailable'))) throw error
+            console.error('[debugger] did not attach, the zone and geolocation are not spoofed')
+          }
         }
         if (!currentView() || !currentProxy()) return
-        if(needsServiceWorkerRefresh(ses)){z.privacyWorkerBlocked=true;throw new Error(tr('m.tabs.workerPrivacyUnavailable'))}
+        if(fingerprint.nativePlatform&&needsServiceWorkerRefresh(ses)){z.privacyWorkerBlocked=true;throw new Error(tr('m.tabs.workerPrivacyUnavailable'))}
         const destination = z.waits ?? url
         z.vpnPreparing = false;z.privacyWorkerPending=false
         await wc.loadURL(destination).catch(() => {})
@@ -503,7 +588,7 @@ export class Tabs {
         // The proxy did not come up or did not accept the password: we do NOT load the tab at all (an empty one is better than an exposed IP). The rule stays
         // the provider's: without authorization it will not pass traffic, while "direct" would let it bypass the proxy. The user gets a plate in the header.
         if(z.privacyWorkerBlocked){z.privacyWorkerPending=false;this.proxyErrors.set(profileId,tr('m.tabs.workerPrivacyUnavailable'));this.notify()}
-        else this.setProxyError(profileId, e instanceof ProxyError ? e.message : e instanceof Error && e.message === tr('m.bridge-pro.proFeature') ? tr('m.tabs.vpnNeedsPro') : tr('m.tabs.proxyDidNotStart'))
+        else this.setProxyError(profileId, e instanceof Error && e.message === tr('m.tabs.vpnExitUnavailable') ? e.message : e instanceof ProxyError ? e.message : e instanceof Error && e.message === tr('m.bridge-pro.proFeature') ? tr('m.tabs.vpnNeedsPro') : tr('m.tabs.proxyDidNotStart'))
         // Our own start page is a local file: it never touches the network, so a dead proxy or a lapsed Pro must not leave the user with a BLACK tab and no way to the profile
         // settings (reported 2026-12-05: "the browser turned into a brick"). Only that page is loaded; every site address still waits for the proxy.
         if (isStart(url) && isStart(z.waits ?? url)) void wc.loadURL(url).catch(() => {})
@@ -780,7 +865,8 @@ export class Tabs {
   // "direct" is acceptable only when the profile has no proxy at all ({ mode: 'direct' } in create()).
   // The profile proxy rule. SOCKS5 with a login goes through the local relay (the password is taken from storage at bring-up
   // and lives only in the relay's memory); an HTTP proxy with a password works its own way, via the app 'login'.
-
+  // KNOWN GAP (2026-12-05): service workers and shared workers have their own navigator (real core count and language show in them). Electron's
+  // ses.registerPreloadScript({ type: 'service-worker' }) was tried and fails to load the script ("Unable to load preload script"), so these two stay unspoofed;
   private async proxyRule(profileId: number, p: Profile['proxy']): Promise<string | null> {
     if (!p || p.type === 'net') return null
     // Profile VPN: the tunnel is brought up in its own process and given out as a local SOCKS5 (main/vpn.ts). For a tab this is
@@ -1637,7 +1723,13 @@ export class Tabs {
     const top = this.fullscreen ? 0 : headerHeight
     const w = this.fullscreen ? width : Math.max(200, width - this.rightInset) // the panel has no right to eat the page entirely
     for (const z of this.list) {
-      z.view?.setBounds({ x: 0, y: top, width: w, height: Math.max(0, height - top) })
+      // Phone profile: the page is shown as a phone-screen-wide column in the center, otherwise innerWidth would be wider than screen.width, which on a real
+      // phone never happens, and the site sees the mismatch at once
+      const pp = this.profiles.find(z.profileId)
+      const os = pp?.fp?.device === 'ios' ? 'ios' : 'android'
+      const phone = pp && pp.mode === 'profiles' && (pp.fp?.device === 'android' || pp.fp?.device === 'ios') ? profilePhone(pp.seed, os) : null
+      const pw = phone ? Math.min(w, phone.w) : w
+      z.view?.setBounds({ x: Math.round((w - pw) / 2), y: top, width: pw, height: Math.max(0, height - top) })
     }
   }
 
@@ -1657,6 +1749,7 @@ export class Tabs {
     const initialProxy = this.profiles.find(profileId)?.proxy
     const proxySnapshot = JSON.stringify(initialProxy)
     if (initialProxy && initialProxy.type !== 'net' && !await this.reapplyProxy(profileId)) return null
+    if (initialProxy?.type === 'vpn') await this.options.vpnExitWait?.(profileId)
     setPrivacyResponsePolicy(ses, this.profiles.find(profileId)?.mode === 'privacy',this.profiles.find(profileId)?.strictIsolation===true)
     await enableBlocking(ses)
     const profile = this.profiles.find(profileId)
@@ -1664,9 +1757,17 @@ export class Tabs {
       this.options.access?.() !== false && JSON.stringify(this.profiles.find(profileId)?.proxy) === proxySnapshot
     if (!profile || !stillCurrent()) return null
     rememberProfileRtc(ses, profile.hideWebrtc, profile.proxy)
+    const timezone = effectiveTimezone(profile)
+    const point = profile.geoByCountry === false ? undefined : geoPoint(profile)
+    if (profile.proxy?.type === 'vpn' && ((profile.syncZone && !timezone) || (profile.geoByCountry !== false && !point))) {
+      this.setProxyError(profileId, tr('m.tabs.vpnExitUnavailable'))
+      return null
+    }
     this.options.extensions?.connect(ses, profileId)
-    const workerProfileReady=updateServiceWorkerProfile(ses, { nativePlatform: true })
-    if(!workerProfileReady){this.proxyErrors.set(profileId,tr("m.tabs.workerPrivacyUnavailable"));this.notify();return null}
+    const fingerprint = fingerprintForProfile(profile, process.versions.chrome)
+    const workerProfileReady=updateServiceWorkerProfile(ses, fingerprint)
+    if(fingerprint.nativePlatform&&!workerProfileReady){this.proxyErrors.set(profileId,tr('m.tabs.workerPrivacyUnavailable'));this.notify();return null}
+    applySessionFingerprint(ses, fingerprint, app.getLocale(), app.getPreferredSystemLanguages())
     const view = new WebContentsView({
       webPreferences: {
         session: ses,
@@ -1675,20 +1776,43 @@ export class Tabs {
         contextIsolation: true,
         nodeIntegrationInSubFrames: true,
         ...workerPrivacyPreferences(profile),
-        additionalArguments: [INTERNAL_PAGE_ARG, `--silas-profile`],
+        additionalArguments: [INTERNAL_PAGE_ARG, `--silas-fp=${encodeURIComponent(JSON.stringify(fingerprint))}`],
       },
     })
     const wc = view.webContents
     guardAuxiliaryExternalNavigation(wc)
     wc.setMaxListeners(40)
     if (profile.hideWebrtc || (profile.proxy && profile.proxy.type !== 'net')) wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    if (needsServiceWorkerRefresh(ses)) {
-      try { await wc.loadURL("about:blank"); wc.debugger.attach("1.3"); await refreshServiceWorkerProfile(wc) }
-      catch { if(!wc.isDestroyed())wc.close(); return null }
-      finally { if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach() }
+    // The panel has a separate renderer, so apply the profile's location and screen before its first request.
+    if (timezone || point || !fingerprint.nativeRendering || !fingerprint.nativeLanguage || needsServiceWorkerRefresh(ses)) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          (async () => {
+            await wc.loadURL('about:blank')
+            wc.debugger.attach('1.3')
+            if (timezone) await wc.debugger.sendCommand('Emulation.setTimezoneOverride', { timezoneId: timezone.tz })
+            if (point) await wc.debugger.sendCommand('Emulation.setGeolocationOverride', point)
+            if (!fingerprint.nativeRendering) await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', screenMetrics(fingerprint))
+            if (fingerprint.touch) await wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: fingerprint.touch })
+          })(),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Profile settings timed out')), 3000) }),
+        ])
+      } catch {
+        if (!wc.isDestroyed()) wc.close()
+        return null
+      } finally { clearTimeout(timer) }
+      if (!wc.isDestroyed() && stillCurrent()) {
+        if (point) this.options.permissions?.markGeoVerified(wc, profileId, point)
+        if (!fingerprint.nativeWorkerValues || !fingerprint.nativeLanguage) await applyProfileNavigator(wc, fingerprint).catch(() => {})
+        if(needsServiceWorkerRefresh(ses)){
+          try {await refreshServiceWorkerProfile(wc)}
+          catch {if(fingerprint.nativePlatform){this.proxyErrors.set(profileId,tr('m.tabs.workerPrivacyUnavailable'));this.notify();if(!wc.isDestroyed())wc.close();return null}}
+        }
+      }
     }
     if (!stillCurrent()) { wc.close(); return null }
-    if(needsServiceWorkerRefresh(ses)){this.proxyErrors.set(profileId,tr('m.tabs.workerPrivacyUnavailable'));this.notify();wc.close();return null}
+    if(fingerprint.nativePlatform&&needsServiceWorkerRefresh(ses)){this.proxyErrors.set(profileId,tr('m.tabs.workerPrivacyUnavailable'));this.notify();wc.close();return null}
     this.listenKeys(wc)
     wc.on('context-menu', (_e, p) => this.onContext?.(wc, p))
     // Links from the panel ("open in a new tab" in the AI panel) go out as a TAB of this same profile, not as a second panel window

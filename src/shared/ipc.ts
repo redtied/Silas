@@ -306,24 +306,11 @@ export interface ProxyLibEntry {
 }
 
 export type DirectDiagnostic = 'ip-only' | 'with-dnsbl'
-export type ProfileDiagnosticInput =
-  | { intent: 'saved-profile'; profileId: number; expectedProxy: Proxy | null; direct?: 'ip-only' }
-  | { intent: 'draft'; profileId: number; expectedProxy: Proxy | null; proxy: Proxy | null; pass?: string; direct?: DirectDiagnostic }
-export type ProxyCheckInput = { all: true } | { libraryId: number } | ProfileDiagnosticInput
-
-/** Display-only report, intentionally distinct from the profile's legacy Geo settings. */
-export interface ExitDiagnostic {
-  ip: string
-  ms: number
-  at: number
-  location?: { countryCode: string; country: string; source: 'DB-IP Lite'; release: string }
-  dnsbl?: { lists: string[]; queried: number; answered: number }
-}
 export interface CheckResult {
   ok: boolean
-  /** A service's TLS-authenticated response is not proof of every browser request's route. */
-  verified?: false
-  diagnostic?: ExitDiagnostic
+  geo?: Geo
+  /** Address reputation (main/proxycheck.ts): blacklists + signs "data center / known proxy / mobile". Only for showing to the user, not written to the profile. */
+  reputation?: { verdict: 'clean' | 'warn' | 'bad'; reasons: string[]; lists: string[]; hosting: boolean; proxy: boolean; mobile: boolean; isp: string }
   error?: string
 }
 
@@ -654,7 +641,7 @@ export interface StartApi {
   // Bulk operations on selected rows. The proxy is a reference to a library entry (0 means remove)
   managerSleepBatchCall(ids: number[]): Promise<number>
   // External IP check of the selected ones: the comparison (linking) is done by the page
-  managerCheckIpCall(ids: number[], directIds: number[]): Promise<Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean; verified?: boolean }>>
+  managerCheckIpCall(ids: number[]): Promise<Record<number, { ok: boolean; ip: string; country: string; error: string; noProxy: boolean }>>
   managerGroupBatchCall(ids: number[], group: string): Promise<number>
   managerProxyBatchCall(ids: number[], libraryId: number): Promise<{ howMany: number; liveCount: number }>
   managerDeleteBatchCall(ids: number[]): Promise<{ deleted: number; skipped: number }>
@@ -833,7 +820,7 @@ export interface StartApi {
   proxyListCall(): Promise<ProxyLibEntry[]>
   proxyImportCall(text: string): Promise<{ added: number; errors: string[] }>
   proxyDeleteCall(id: number, force?: boolean): Promise<{ ok: boolean; using: string[] }> // used by profiles: we do not delete without force, we name them
-  proxyCheckCall(pp: ProxyCheckInput): Promise<CheckResult | { results: Record<number, CheckResult> }>
+  proxyCheckCall(pp: { libraryId?: number; all?: boolean; profileId?: number; proxy?: Proxy; pass?: string }): Promise<CheckResult | { results: Record<number, CheckResult> }>
   exceptions(): Promise<string[]>
   removeException(domainName: string): Promise<void>
 }
