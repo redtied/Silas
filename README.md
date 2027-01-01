@@ -10,11 +10,11 @@
 
 **An open-source browser with unlimited free profiles.**
 
-Separate sessions · Proxy or VPN per profile · Built-in ad blocking · Local profile storage
+Separate sessions · Antidetect fingerprints · Proxy or VPN per profile · Built-in ad blocking · Local profile storage
 
 **[Official website](https://redtied.github.io/Silas/en.html)** · **[Download for Windows, macOS or Linux](https://github.com/redtied/Silas/releases/latest)**
 
-[Features](#features) · [Privacy diagnostics](#checks) · [Installation](#install) · [Pro](#pro) · [Support the project](#support) · [Поддержать проект](#support-ru)
+[Features](#features) · [Fingerprint and diagnostics](#checks) · [Installation](#install) · [Pro](#pro) · [Support the project](#support) · [Поддержать проект](#support-ru)
 
 </div>
 
@@ -24,7 +24,7 @@ Separate sessions · Proxy or VPN per profile · Built-in ad blocking · Local p
 
 Keep work and personal browsing apart, organise client projects and test your own websites in separate sessions. Each Silas profile has its own cookies, site storage, bookmarks and network settings.
 
-Profiles live on your computer. You can start without an email address and create as many profiles as you need. **The free edition has no profile limit.** Pro adds tools for managing profiles in bulk, WireGuard support and built-in chat panels.
+Profiles live on your computer. You can start without an email address and create as many profiles as you need. **The free edition has no profile limit.** Choose **Privacy** for one shared fingerprint or **Antidetect** to give every profile its own. Pro adds tools for managing profiles in bulk, country templates, profile warm-up, WireGuard support and built-in chat panels.
 
 Silas runs on **Windows, macOS and Linux**. It uses Chromium through Electron, with a TypeScript and Svelte interface. The source is available under the [MIT licence](LICENSE).
 
@@ -66,13 +66,14 @@ Save as many profiles as you need and open only the ones you are using. The tab 
 - **Session isolation.** Each profile uses a persistent Electron partition (`persist:profile-N`) with separate cookies, local storage, IndexedDB, cache and service workers.
 - **Diagnostics.** The internal profile check reports selected browser and network properties. It cannot describe every web context or establish whether a site will recognise an account.
 - **Network.** Proxies and WireGuard tunnels are assigned to individual profiles. Connection-failure handling and WebRTC restrictions depend on the configuration; test your own setup.
+- **Fingerprint.** In Antidetect mode each profile derives its platform, User-Agent, Client Hints, screen, languages, time zone, CPU cores, memory and GPU from its seed. The values are applied in pages and workers and stay the same between launches; any field can be set by hand. Fonts and exact rendering still come from your system.
 - **Engine.** Chromium handles rendering and the network stack. Silas manages profiles, browser controls, filtering and per-profile settings.
 
 <a id="checks"></a>
 
-## Privacy diagnostics
+## Fingerprint and diagnostics
 
-Silas 1.0.2 retains the native browser identity and restricts optional metadata. Device settings such as time zone and rendering are not fabricated. Use [BrowserLeaks](https://browserleaks.com/webrtc) and the internal profile check to inspect your own configuration; no diagnostic result guarantees anonymity or complete leak protection.
+Silas 1.0.3 brings back the **Antidetect** mode next to **Privacy**. Privacy uses one shared fingerprint. Antidetect gives each profile its own platform, User-Agent, Client Hints, screen, languages, time zone, CPU cores, memory and GPU, built from the profile seed. The **Fingerprint** tab shows these values and a consistency summary that flags mismatches a site could notice. Use [BrowserLeaks](https://browserleaks.com/webrtc) and the internal profile check to inspect your own configuration; no diagnostic result guarantees anonymity or complete leak protection, and sites may still recognise a device or an account.
 
 ---
 
@@ -94,9 +95,17 @@ Silas 1.0.2 retains the native browser identity and restricts optional metadata.
 
 **Privacy controls.** Review the settings for each profile and use the built-in diagnostic to understand its limits. Results vary by website and browser context.
 
-**Profile check.** Open **What you give away** to see selected browser values and local WebRTC candidates in the internal profile tab. An explicit HTTPS IP check reports the observed connection exit IP. Country is optional and estimated by a local database; this is not a full network or fingerprint test.
+**Fingerprint modes.** Choose **Privacy** for one shared fingerprint or **Antidetect** for a separate one per profile. In Antidetect mode the platform, User-Agent, Client Hints, screen, languages, time zone, CPU cores, memory and GPU come from the profile seed, so they stay the same between launches. Pick a device from the built-in database or set any field by hand. A consistency summary points out mismatches a site could notice.
 
-**Proxy library.** Import HTTP and SOCKS5 proxies, including authenticated connections, and check several entries together. Assign a proxy to a profile. Choose language and time zone settings separately; the IP diagnostic does not change them.
+**Matching the proxy.** Optionally match the time zone, language and geolocation to the proxy’s country. A proxy check records the country, time zone and location of the exit IP, and the profile can follow it. Silas can also rewrite Client Hints so the headers agree with `navigator.userAgentData`.
+
+**Country templates (Pro).** Pick a country to set language, time zone and screen in one step. A template does not make a profile “local”: the proxy still determines the IP.
+
+**Profile warm-up (Pro).** A profile can visit ordinary sites in background tabs, scrolling and pausing, so a new profile has history and cookies. Run it once or schedule several days with a number of sessions a day. Warm-up only browses: it does not click, like, comment, follow or sign in to accounts. A plan runs while Silas is open.
+
+**Profile check.** Open **What you give away** to see selected browser values and local WebRTC candidates in the internal profile tab. A proxy check sends one request to ip-api.com through the proxy and reports the exit IP, country, city and time zone. It also notes whether the address looks like a data centre, a proxy or a mobile network. This is not a full network or fingerprint test.
+
+**Proxy library.** Import HTTP and SOCKS5 proxies, including authenticated connections, and check several entries together. Assign a proxy to a profile. Language, time zone and geolocation can follow the proxy’s country or be set by hand.
 
 **WireGuard VPN (Pro).** Import a configuration from your provider. Each connected profile runs its own tunnel through [wireproxy](https://github.com/windtf/wireproxy). Other applications keep their existing routes. Silas also supports switching to the next saved configuration if a tunnel becomes unavailable.
 
@@ -144,9 +153,9 @@ See [data and network services](PRIVACY.md#en) for the distinction between local
 
 | Area | Scope |
 | --- | --- |
-| Device information | Some browser attributes and worker contexts can reflect the host system. Sites may still recognise accounts or devices. Silas does not guarantee anonymity. |
+| Device information | In Antidetect mode, selected attributes in pages and workers come from the profile fingerprint; fonts, exact rendering and the network stack still come from your system. Sites may still recognise accounts or devices. Silas does not guarantee anonymity. |
 | WebRTC | Restrictions on real-time connections can affect browser calls and video meetings. |
-| Local data | The 1.0.2 build enables native Chromium cookie encryption. Other site storage is not encrypted by this feature; older cookies may remain unencrypted until rewritten. Protect your OS account and backups. |
+| Local data | The 1.0.3 build enables native Chromium cookie encryption. Other site storage is not encrypted by this feature; older cookies may remain unencrypted until rewritten. Protect your OS account and backups. |
 | Sync | Profiles stay local. Use a backup to move your setup to another computer. Window synchronisation in Pro operates on selected open windows. |
 | Extensions | Some Chrome extensions require APIs unavailable in Electron. |
 | Site sign-in | Sites decide which sign-in methods and browsers to accept. Apple system passkeys are not supported in the current ad-hoc macOS build; use another method when the site offers one. |
@@ -159,14 +168,14 @@ See [data and network services](PRIVACY.md#en) for the distinction between local
 
 ## Download and first launch
 
-Choose your package from the **[latest GitHub release](https://github.com/redtied/Silas/releases/latest)** or the [website](https://redtied.github.io/Silas/en.html#docs). The table links to the published [v1.0.2 release](https://github.com/redtied/Silas/releases/tag/v1.0.2), released on 28 December 2026.
+Choose your package from the **[latest GitHub release](https://github.com/redtied/Silas/releases/latest)** or the [website](https://redtied.github.io/Silas/en.html#docs). The table links to the published [v1.0.3 release](https://github.com/redtied/Silas/releases/tag/v1.0.3), released on 30 December 2026.
 
 | System | Package | Installation |
 | --- | --- | --- |
-| Windows 10/11, x64 | [Silas-1.0.2-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-win-x64-setup.exe) | Run the branded installer for your Windows account. |
-| macOS, Apple silicon | [Silas-1.0.2-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-arm64.dmg) | Open the disk image and drag Silas to Applications. |
-| macOS, Intel | [Silas-1.0.2-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-x64.dmg) | Open the disk image and drag Silas to Applications. |
-| Linux, x64 | [Silas-1.0.2-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage) or [Silas-1.0.2-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-linux-amd64.deb) | Make the AppImage executable or install the Debian package with your package manager. |
+| Windows 10/11, x64 | [Silas-1.0.3-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-win-x64-setup.exe) | Run the branded installer for your Windows account. |
+| macOS, Apple silicon | [Silas-1.0.3-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-mac-arm64.dmg) | Open the disk image and drag Silas to Applications. |
+| macOS, Intel | [Silas-1.0.3-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-mac-x64.dmg) | Open the disk image and drag Silas to Applications. |
+| Linux, x64 | [Silas-1.0.3-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-x86_64.AppImage) or [Silas-1.0.3-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-linux-amd64.deb) | Make the AppImage executable or install the Debian package with your package manager. |
 
 1. On first launch, **save your 16-digit Silas number** in a password manager. It grants access to your account. There is no email reset. Keep it out of screenshots.
 2. Select **New profile**, give it a name and choose a colour.
@@ -179,7 +188,7 @@ The Windows release contains only the branded installer, without a portable pack
 
 **macOS:** Copy Silas into Applications. Read the [installation guide](build/Install.txt) to verify the DMG and diagnose startup problems. New DMGs include this TXT file. The new build has an ad-hoc signature, not an Apple Developer ID signature or notarization. System passkeys require a future signed build with Apple's browser permission. Do not ignore security or corrupted-file warnings.
 
-On Linux, use a system keyring for saved secrets. The v1.0.2 release includes a modern AppImage runtime, the [Silas-1.0.2-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage.zsync) update sidecar and a Debian package. The AppImageHub review of this new release is still pending. Back up profiles before updating.
+On Linux, use a system keyring for saved secrets. The v1.0.3 release includes a modern AppImage runtime, the [Silas-1.0.3-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-x86_64.AppImage.zsync) update sidecar and a Debian package. The AppImageHub review of this new release is still pending. Back up profiles before updating.
 
 | System | Default data location |
 | --- | --- |
@@ -195,7 +204,7 @@ On Linux, use a system keyring for saved secrets. The v1.0.2 release includes a 
 
 ## Silas Pro
 
-**Free** includes unlimited profiles, individual proxies, browser privacy controls, ad blocking, sleeping tabs, backups, themes and the AI agent with your own key.
+**Free** includes unlimited profiles, individual proxies, Privacy and Antidetect fingerprint modes, browser privacy controls, ad blocking, sleeping tabs, backups, themes and the AI agent with your own key.
 
 **Pro** adds tools for managing several profiles at once.
 
@@ -203,6 +212,8 @@ On Linux, use a system keyring for saved secrets. The v1.0.2 release includes a 
 | --- | --- |
 | Profile manager | Group several profiles, change proxies, put profiles to sleep or check their IP addresses together. |
 | Connections | Manage WireGuard configurations and assign one to a profile. |
+| Fingerprints | Apply a country template that sets language, time zone and screen in one choice. |
+| Warm-up | Let a profile browse ordinary sites in the background, once or on a multi-day plan, so a new profile has history and cookies. It only browses: no clicks, likes or sign-ins. |
 | Profile import | Review supported profile data and reuse saved settings. |
 | Windows | Synchronise clicks and scrolling across selected windows. |
 | Developer tools | Save page scripts and use the token-protected local API. |
@@ -297,11 +308,11 @@ Check that the network matches the one listed for the address.
 
 **Браузер с открытым кодом и неограниченным числом бесплатных профилей.**
 
-Отдельные сессии · Прокси или VPN для каждого профиля · Блокировка рекламы · Локальное хранение данных
+Отдельные сессии · Отпечаток «Антидетект» · Прокси или VPN для каждого профиля · Блокировка рекламы · Локальное хранение данных
 
 **[Официальный сайт](https://redtied.github.io/Silas/)** · **[Скачать для Windows, macOS или Linux](https://github.com/redtied/Silas/releases/latest)**
 
-[Возможности](#features-ru) · [Диагностика приватности](#checks-ru) · [Установка](#install-ru) · [Pro](#pro-ru) · [Поддержать проект](#support-ru)
+[Возможности](#features-ru) · [Отпечаток и диагностика](#checks-ru) · [Установка](#install-ru) · [Pro](#pro-ru) · [Поддержать проект](#support-ru)
 
 </div>
 
@@ -311,7 +322,7 @@ Check that the network matches the one listed for the address.
 
 Отделяй рабочие аккаунты от личных, организуй клиентские проекты или тестируй свои сайты в независимых сессиях. У каждого профиля Silas свои cookies, данные сайтов, закладки и сетевые настройки.
 
-Профили хранятся на компьютере. Для первого запуска не нужна электронная почта. **В бесплатной версии нет лимита на количество профилей.** В Pro доступны групповые операции, WireGuard и встроенные панели чатов.
+Профили хранятся на компьютере. Для первого запуска не нужна электронная почта. **В бесплатной версии нет лимита на количество профилей.** Выбери «Приватность» с общим отпечатком или «Антидетект», где у каждого профиля свой. В Pro доступны групповые операции, шаблоны стран, прогрев профилей, WireGuard и встроенные панели чатов.
 
 Silas работает на **Windows, macOS и Linux**. В основе браузера Chromium и Electron. Интерфейс написан на TypeScript и Svelte, исходный код доступен по [лицензии MIT](LICENSE).
 
@@ -353,13 +364,14 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 - **Изоляция сессий.** Для каждого профиля Electron создаёт отдельный раздел `persist:profile-N`. У него свои cookies, локальное хранилище, IndexedDB, кеш и сервис-воркеры.
 - **Диагностика.** Встроенная проверка показывает отдельные параметры браузера и подключения. Она не охватывает все веб-контексты и не определяет, распознает ли сайт аккаунт.
 - **Сеть.** Прокси и туннели WireGuard назначаются отдельным профилям. Обработка отказа соединения и настройки WebRTC зависят от конфигурации; проверяй своё подключение.
+- **Отпечаток.** В режиме «Антидетект» платформа, User-Agent, Client Hints, экран, языки, часовой пояс, ядра процессора, память и видеокарта собираются из зерна профиля. Значения применяются в страницах и воркерах и не меняются между запусками; любое поле можно задать вручную. Шрифты и точная отрисовка остаются от твоей системы.
 - **Движок.** Chromium отвечает за отрисовку страниц и сетевые соединения. Silas управляет профилями, интерфейсом, фильтрацией запросов и настройками каждой сессии.
 
 <a id="checks-ru"></a>
 
 ## Проверка в BrowserLeaks и CreepJS
 
-В этой сборке сохранены нативные параметры браузера и ограничены дополнительные метаданные. Часовой пояс и отрисовка не подменяются. Используйте [BrowserLeaks](https://browserleaks.com/webrtc) и внутреннюю проверку профиля для диагностики своей конфигурации; результат не гарантирует анонимность или отсутствие всех утечек.
+В версии 1.0.3 вернулся режим «Антидетект» рядом с «Приватностью». «Приватность» использует один общий отпечаток. «Антидетект» даёт каждому профилю свои платформу, User-Agent, Client Hints, экран, языки, часовой пояс, ядра, память и видеокарту, которые собираются из зерна профиля. Вкладка «Отпечаток» показывает эти значения и сводку согласованности с расхождениями, которые может заметить сайт. Используйте [BrowserLeaks](https://browserleaks.com/webrtc) и внутреннюю проверку профиля для диагностики своей конфигурации; результат не гарантирует анонимность или отсутствие всех утечек, а сайты могут распознать устройство или аккаунт.
 
 ---
 
@@ -381,9 +393,17 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 **Настройки приватности.** Проверь параметры каждого профиля и их ограничения во встроенной диагностике. Результаты могут отличаться в зависимости от сайта и веб-контекста.
 
-**Проверка профиля.** В разделе «Что ты отдаёшь наружу» видны отдельные параметры браузера и локальные кандидаты WebRTC во внутренней вкладке профиля. Проверка IP по явному действию обращается к HTTPS-сервису и показывает наблюдавшийся выходной IP. Страна определяется приблизительно при наличии локальной базы. Это не полная проверка сети или отпечатка.
+**Режимы отпечатка.** Выбери «Приватность» с общим отпечатком или «Антидетект» с отдельным для каждого профиля. В «Антидетекте» платформа, User-Agent, Client Hints, экран, языки, часовой пояс, ядра, память и видеокарта собираются из зерна профиля, поэтому не меняются между запусками. Устройство можно выбрать из базы или задать любое поле вручную. Сводка согласованности показывает расхождения, которые может заметить сайт.
 
-**Библиотека прокси.** Импортируй HTTP- и SOCKS5-прокси, в том числе с авторизацией. Несколько подключений можно проверить за один раз. Для каждого профиля можно выбрать свой прокси, а язык и часовой пояс настроить отдельно. Диагностика IP не меняет эти настройки.
+**Согласование с прокси.** Часовой пояс, язык и геолокацию можно привязать к стране прокси. Проверка прокси запоминает страну, пояс и место выходного адреса, и профиль может им следовать. Ещё Silas умеет переписывать Client Hints, чтобы заголовки совпадали с `navigator.userAgentData`.
+
+**Шаблоны стран (Pro).** Выбери страну, и язык, часовой пояс и экран задаются одним действием. Шаблон не делает профиль «тамошним»: адрес по-прежнему определяет прокси.
+
+**Прогрев профиля (Pro).** Профиль сам заходит на обычные сайты в фоновых вкладках, листает страницы и делает паузы, чтобы у нового профиля появились история и cookies. Можно запустить один проход или составить план на несколько дней с числом сессий в день. Прогрев только просматривает: он не нажимает кнопки, не ставит лайки, не комментирует, не подписывается и не входит в аккаунты. План работает, пока запущен Silas.
+
+**Проверка профиля.** В разделе «Что ты отдаёшь наружу» видны отдельные параметры браузера и локальные кандидаты WebRTC во внутренней вкладке профиля. Проверка прокси отправляет один запрос к сервису ip-api.com через сам прокси и показывает выходной IP, страну, город и часовой пояс. Ещё она отмечает, похож ли адрес на дата-центр, прокси или мобильную сеть. Это не полная проверка сети или отпечатка.
+
+**Библиотека прокси.** Импортируй HTTP- и SOCKS5-прокси, в том числе с авторизацией. Несколько подключений можно проверить за один раз. Для каждого профиля можно выбрать свой прокси. Язык, часовой пояс и геолокация могут следовать стране прокси или задаваться вручную.
 
 **WireGuard VPN (Pro).** Импортируй конфигурацию своего провайдера. У каждого подключённого профиля свой туннель через [wireproxy](https://github.com/windtf/wireproxy). Остальные программы продолжают работать через свои подключения. Если туннель недоступен, Silas поддерживает переход к следующей сохранённой конфигурации.
 
@@ -431,9 +451,9 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 | Область | Что важно знать |
 | --- | --- |
-| Данные устройства | Некоторые параметры браузера и Worker зависят от системы. Сайты могут распознавать аккаунты и устройства. Silas не гарантирует анонимности. |
+| Данные устройства | В режиме «Антидетект» часть параметров в страницах и воркерах берётся из отпечатка профиля; шрифты, точная отрисовка и сетевой стек остаются от системы. Сайты могут распознавать аккаунты и устройства. Silas не гарантирует анонимности. |
 | WebRTC | Ограничения соединений в реальном времени могут влиять на звонки и видеоконференции. |
-| Локальные данные | В сборке 1.0.2 включено штатное шифрование cookies Chromium. Остальные данные сайтов не шифруются этой функцией; старые cookies могут оставаться незашифрованными до перезаписи. Защити учётную запись системы и резервные копии. |
+| Локальные данные | В сборке 1.0.3 включено штатное шифрование cookies Chromium. Остальные данные сайтов не шифруются этой функцией; старые cookies могут оставаться незашифрованными до перезаписи. Защити учётную запись системы и резервные копии. |
 | Синхронизация | Профили хранятся локально. Для переноса на другой компьютер используй резервную копию. Синхронизация окон в Pro работает между выбранными открытыми окнами. |
 | Расширения | Некоторым расширениям Chrome нужны API, недоступные в Electron. |
 | Вход на сайты | Сайты сами определяют допустимые способы входа. Системные ключи доступа Apple в текущей macOS-сборке с подписью ad-hoc не поддерживаются; можно выбрать другой способ, если сайт его предлагает. |
@@ -446,14 +466,14 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 ## Скачать и запустить
 
-Выбери файл в **[последнем релизе GitHub](https://github.com/redtied/Silas/releases/latest)** или на [сайте](https://redtied.github.io/Silas/#docs). В таблице прямые ссылки на файлы [релиза v1.0.2](https://github.com/redtied/Silas/releases/tag/v1.0.2) от 28 декабря 2026 года.
+Выбери файл в **[последнем релизе GitHub](https://github.com/redtied/Silas/releases/latest)** или на [сайте](https://redtied.github.io/Silas/#docs). В таблице прямые ссылки на файлы [релиза v1.0.3](https://github.com/redtied/Silas/releases/tag/v1.0.3) от 30 декабря 2026 года.
 
 | Система | Файл | Установка |
 | --- | --- | --- |
-| Windows 10/11, x64 | [Silas-1.0.2-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-win-x64-setup.exe) | Запусти фирменный установщик под своей учётной записью. |
-| macOS, Apple silicon | [Silas-1.0.2-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-arm64.dmg) | Открой образ и перетащи Silas в «Программы». |
-| macOS, Intel | [Silas-1.0.2-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-mac-x64.dmg) | Открой образ и перетащи Silas в «Программы». |
-| Linux, x64 | [Silas-1.0.2-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage) или [Silas-1.0.2-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-linux-amd64.deb) | Разреши запуск AppImage или установи пакет через менеджер пакетов. |
+| Windows 10/11, x64 | [Silas-1.0.3-win-x64-setup.exe](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-win-x64-setup.exe) | Запусти фирменный установщик под своей учётной записью. |
+| macOS, Apple silicon | [Silas-1.0.3-mac-arm64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-mac-arm64.dmg) | Открой образ и перетащи Silas в «Программы». |
+| macOS, Intel | [Silas-1.0.3-mac-x64.dmg](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-mac-x64.dmg) | Открой образ и перетащи Silas в «Программы». |
+| Linux, x64 | [Silas-1.0.3-x86_64.AppImage](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-x86_64.AppImage) или [Silas-1.0.3-linux-amd64.deb](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-linux-amd64.deb) | Разреши запуск AppImage или установи пакет через менеджер пакетов. |
 
 1. При первом запуске **сохрани 16-значный номер Silas** в менеджере паролей. Он даёт доступ к аккаунту. Восстановить номер по почте нельзя. Скрой его на скриншотах.
 2. Выбери «Новый профиль», придумай имя и задай цвет.
@@ -466,7 +486,7 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 **macOS:** Перетащи Silas в «Программы». В [инструкции по установке](build/Install.txt) есть команды для проверки образа и диагностики ошибок запуска. В новых DMG этот TXT лежит рядом с приложением. У новой сборки подпись ad-hoc, без Apple Developer ID и нотариализации. Системные ключи доступа требуют будущей подписанной сборки с разрешением Apple для браузеров. Не игнорируй предупреждения о вредоносном ПО или о повреждении файла.
 
-На Linux для сохранения секретов понадобится системное хранилище ключей. В релизе v1.0.2 опубликованы AppImage с современным runtime, файл [Silas-1.0.2-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.2/Silas-1.0.2-x86_64.AppImage.zsync) для обновлений и пакет DEB. Проверка нового релиза в AppImageHub ещё не завершена. Перед обновлением сделай резервную копию профилей.
+На Linux для сохранения секретов понадобится системное хранилище ключей. В релизе v1.0.3 опубликованы AppImage с современным runtime, файл [Silas-1.0.3-x86_64.AppImage.zsync](https://github.com/redtied/Silas/releases/download/v1.0.3/Silas-1.0.3-x86_64.AppImage.zsync) для обновлений и пакет DEB. Проверка нового релиза в AppImageHub ещё не завершена. Перед обновлением сделай резервную копию профилей.
 
 | Система | Папка данных по умолчанию |
 | --- | --- |
@@ -482,7 +502,7 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 
 ## Silas Pro
 
-**Бесплатно** доступны профили без ограничений по количеству, отдельные прокси, настройки приватности, блокировка рекламы, сон вкладок, резервные копии, темы и ИИ-агент со своим ключом.
+**Бесплатно** доступны профили без ограничений по количеству, отдельные прокси, настройки приватности, режимы отпечатка «Приватность» и «Антидетект», блокировка рекламы, сон вкладок, резервные копии, темы и ИИ-агент со своим ключом.
 
 **Pro** добавляет возможности для работы с несколькими профилями одновременно.
 
@@ -490,6 +510,8 @@ Silas работает на **Windows, macOS и Linux**. В основе бра�
 | --- | --- |
 | Менеджер профилей | Объединение в группы, смена прокси, перевод в сон и проверка IP сразу для нескольких профилей. |
 | Подключения | Управление конфигурациями WireGuard и подключение VPN к отдельному профилю. |
+| Отпечатки | Шаблон страны: язык, часовой пояс и экран задаются одним выбором. |
+| Прогрев | Профиль сам обходит обычные сайты в фоне, один раз или по плану на несколько дней, чтобы у нового профиля были история и cookies. Только просмотр: без нажатий, лайков и входа. |
 | Импорт профилей | Просмотр поддерживаемых данных при импорте и повторное использование сохранённых настроек. |
 | Окна | Синхронизация кликов и прокрутки между выбранными окнами. |
 | Разработка | Сохранённые скрипты для страниц и локальный API с доступом по токену. |
